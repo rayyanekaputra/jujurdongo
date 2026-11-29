@@ -1,6 +1,6 @@
 # jujurdongo
 
-[english](README.md) · [detail teknis (english)](technicals.md)
+[english](README.md) · [detail teknis](technicals.id.md)
 
 tool kecil buat hackathon anti-judol imphnen. nyari domain judol dari certificate transparency log, ngecek masih hidup atau nggak pakai httpx, terus nyimpen semuanya di tracker yang siap buat disubmit.
 
