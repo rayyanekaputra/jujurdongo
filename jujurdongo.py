@@ -713,6 +713,23 @@ def cmd_ct(args):
     CT().run()
 
 
+def cmd_run(args):
+    """CT in a thread + verify batch every --verify-every seconds"""
+    ct = CT()
+    t = threading.Thread(target=ct.run, kwargs={"quiet": True}, daemon=True)
+    t.start()
+    out(c(f"  run: ct + verify every {S['verify_every']}s · Ctrl+C to stop", "dim"))
+    try:
+        while t.is_alive():
+            time.sleep(S["verify_every"])
+            if pending():
+                cmd_verify([])
+            out(c(f"  [run] ct at {ct.pos:,}/{ct.size:,} · {ct.names:,} names · {ct.hits} hits · "
+                  f"{summary(load())}", "dim"))
+    finally:
+        ct.stop()
+
+
 # --- tracker commands --------------------------------------------------
 def cmd_add(args, verify=True):
     bad = []
@@ -814,6 +831,7 @@ COMMANDS = {
     "ct": (cmd_ct, "poll CT logs -> data/candidates.csv (Ctrl+C to stop)"),
     "pending": (cmd_pending, "CT candidates not yet verified [N]"),
     "verify": (cmd_verify, "httpx on all pending candidates"),
+    "run": (cmd_run, "ct + verify together in one process"),
     "add": (lambda a: cmd_add(a), "add + verify domains"),
     "ls": (cmd_ls, "list tracked domains [up|down|new|unsubmitted|<text>]"),
     "show": (cmd_show, "every field for one domain"),
