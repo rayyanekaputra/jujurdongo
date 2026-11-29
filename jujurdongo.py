@@ -655,7 +655,13 @@ class CT:
 
     def run(self, quiet=False):
         self.started = time.time()
-        self.setup()
+        try:
+            self.setup()
+        except Exception as e:
+            self.last_err = str(e)
+            if threading.current_thread() is threading.main_thread():
+                raise RuntimeError(f"ct setup failed: {e}")
+            return err(f"[ct] setup failed: {e}")
         while not self.ev.is_set():
             try:
                 self.size = tree_size(self.mon)
@@ -826,6 +832,398 @@ def cmd_md(args):
         f"({len(submission_rows(rows))} hostnames, mode {S['submission']})")
 
 
+# --- deps / about ------------------------------------------------------
+BANNER = r"""
+     _           _                   _
+    (_) _   _   (_) _   _  _ __   __| |  ___   _ __    __ _   ___
+    | || | | |  | || | | || '__| / _` | / _ \ | '_ \  / _` | / _ \
+    | || |_| |  | || |_| || |   | (_| || (_) || | | || (_| || (_) |
+   _/ | \__,_| _/ | \__,_||_|    \__,_| \___/ |_| |_| \__, | \___/
+  |__/        |__/                                    |___/"""
+WORKFLOW = "workflow: CT logs (static-ct) → httpx (projectdiscovery) → links.md"
+
+
+def _run(cmd):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL)
+        return (p.stdout + p.stderr).strip()
+    except Exception:
+        return ""
+
+
+def deps_check():
+    """-> [(level, name, detail, hint)]  level: ok | warn | fail"""
+    res = []
+    v = sys.version_info
+    res.append(("ok" if v >= (3, 10) else "fail", "python", sys.version.split()[0],
+                "" if v >= (3, 10) else "needs python >= 3.10"))
+    act = "activate.fish" if os.environ.get("SHELL", "").endswith("fish") else "activate"
+    if sys.prefix != sys.base_prefix:
+        res.append(("ok", "venv", f"{Path(sys.prefix).name} (active)", ""))
+    elif (ROOT / ".venv").exists():
+        res.append(("warn", "venv", ".venv found, not active", f"source .venv/bin/{act}"))
+    else:
+        res.append(("warn", "venv", "none (system python)", "python3 -m venv .venv"))
+    if HAVE_CRYPTO:
+        import cryptography
+        res.append(("ok", "cryptography", cryptography.__version__, ""))
+    else:
+        res.append(("fail", "cryptography", "missing → ct disabled", "pip install cryptography"))
+    gv = _run(["go", "version"]) if shutil.which("go") else ""
+    m = re.search(r"go(\d[\w.]*)", gv)
+    res.append(("ok", "go", "go" + m.group(1), "") if m else
+               ("warn", "go", "missing (only needed to install httpx)", "https://go.dev/dl"))
+    hx, info = find_httpx()
+    if hx:
+        res.append(("ok", "httpx", f"projectdiscovery {info} · {hx.replace(str(Path.home()), '~')}", ""))
+    else:
+        res.append(("fail", "httpx", "unavailable → verify uses urllib", info))
+    return res
+
+
+def box(title, lines):
+    tw = shutil.get_terminal_size((100, 20)).columns - 4
+    w = min(max([vlen(l) for l in lines] + [len(title) + 4]) + 2, tw)
+    top = f"  ┌─ {c(title, 'bold')} " + "─" * max(0, w - len(title) - 3) + "┐"
+    body = []
+    for l in lines:
+        if vlen(l) > w - 1:
+            l = trunc(ANSI_RE.sub("", l), w - 1)
+        body.append(f"  │ {l}{' ' * (w - 1 - vlen(l))}│")
+    return "\n".join([top] + body + ["  └" + "─" * w + "┘"])
+
+
+def deps_box():
+    sym = {"ok": c("✓", "green"), "warn": c("⚠", "yellow"), "fail": c("✗", "red")}
+    lines = []
+    for lvl, name, detail, hint in deps_check():
+        lines.append(f"{sym[lvl]} {name.ljust(13)} {detail if lvl == 'ok' else c(detail, 'yellow' if lvl == 'warn' else 'red')}")
+        if hint and lvl != "ok":
+            lines.append(" " * 16 + c("→ " + hint, "dim"))
+    return box("dependency check", lines)
+
+
+def cmd_deps(args):
+    out(deps_box())
+
+
+def cmd_about(args):
+    hx, info = find_httpx()
+    st = load_state()
+    k = lambda s: c(s.ljust(9), "dim")
+    out(f"""  {c('jujurdongo', 'yellow', 'bold')}  v{VERSION}
+  "jujur dongo" — bahasa for "don't lie, idiot"
+
+  finds online gambling (judol) domains for the anti-judol hackathon (IMPHNEN)
+  CT logs → keyword scoring → httpx verify → links.md
+
+  {k('stack')}python, cryptography, readline · httpx (projectdiscovery)
+  {k('ct log')}{st.get('mon') or 'auto-pick on first ct start (' + S['log'] + ')'}
+  {k('httpx')}{(info + ' at ' + hx.replace(str(Path.home()), '~')) if hx else c(info, 'red')}
+  {k('data')}./data/  ·  links.md · links.txt · submission.txt""")
+
+
+# --- interactive -------------------------------------------------------
+GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
+         ("ct start / stop", "watch CT logs in the background"),
+         ("pending", "CT candidates waiting for verify"),
+         ("verify", "run httpx on pending"),
+         ("ls [up|down|new]", "list tracked domains"),
+         ("show <domain>", "all fields for one domain"),
+         ("mark <domain>", "flag as submitted"),
+         ("set ss on", "httpx options: ss, mc, ms, proxy, min-score, kw"),
+         ("help · about · q", "")]
+
+HELP = """  {adding}
+    <domain> [...]        add + verify (urls, commas, newlines ok)
+    add <domain> [...]    same, explicit
+
+  {ct}
+    ct start              start poller in background
+    ct stop               stop it
+    ct status             log, position, lag, names seen, hits
+
+  {verify}
+    pending [N]           list CT candidates not yet verified
+    verify                httpx on all pending
+    recheck [down]        re-verify tracked domains (or only down ones)
+
+  {tracker}
+    ls [filter]           up | down | filtered | new | unsubmitted | submitted | <text>
+    show <domain>         every field for one domain
+    mark <domain> [...]   flag submitted
+    unmark <domain>       undo
+    md [mode]             rebuild links.md / links.txt / submission.txt
+
+  {settings}
+    set                   show current settings
+    set ss on|off         screenshots (httpx -ss)
+    set mc 200,302        match status codes  (set mc off to clear)
+    set ms "slot|gacor"   match body string
+    set proxy <url>       route httpx through proxy
+    set min-score N       CT hit threshold
+    set kw a,b            add strong keywords (kw-weak for weak)
+
+  deps · about · guide · help [cmd] · q"""
+
+HELP_CMD = {
+    "add": "add <domain> [...]\n  cleans urls (scheme, path, query, port, www.) and verifies with httpx.\n  example: add https://situs.com/pages/daftar?x=1 m.situs.com",
+    "ct": "ct start | stop | status\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.",
+    "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
+    "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server [+ ss/mc/ms/proxy settings]",
+    "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down",
+    "ls": "ls [filter]\n  up | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>",
+    "show": "show <domain>\n  every tracker column for one domain",
+    "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
+    "unmark": "unmark <domain> [...]",
+    "md": "md [up|all|unsubmitted]\n  rebuild links.md, links.txt, submission.txt. mode = which rows go to submission.txt",
+    "set": "set [key value]\n  ss on|off · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
+    "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
+    "about": "about\n  version, stack, CT log in use, httpx path",
+}
+
+SETTABLE = {"ss": "bool", "mc": "str", "ms": "str", "proxy": "str", "rl": "int", "timeout": "int",
+            "min-score": "int", "kw": "list", "kw-weak": "list", "submission": "str",
+            "httpx-args": "str", "interval": "int", "all": "bool"}
+
+
+class Shell:
+    def __init__(self, quiet=False):
+        self.quiet, self.ct, self.ct_thread, self.reading = quiet, None, None, False
+        self.wlock = threading.Lock()
+        try:
+            import readline
+            self.rl = readline
+        except ImportError:
+            self.rl = None
+
+    # prompt + async output
+    def prompt(self):
+        y = "\001\x1b[1;33m\002jujurdongo\001\x1b[0m\002" if COLOR else "jujurdongo"
+        if self.ct_running():
+            y += (" [ct \001\x1b[32m\002●\001\x1b[0m\002]" if COLOR else " [ct ●]")
+        return y + "> "
+
+    def emit(self, msg):
+        with self.wlock:
+            if self.reading and sys.stdout.isatty():
+                buf = self.rl.get_line_buffer() if self.rl else ""
+                sys.stdout.write("\r\x1b[K" + msg + "\n" + ANSI_RE.sub("", self.prompt())
+                                 .replace("[ct ●]", "[ct " + c("●", "green") + "]")
+                                 .replace("jujurdongo", c("jujurdongo", "yellow", "bold"), 1) + buf)
+                sys.stdout.flush()
+            else:
+                print(msg, flush=True)
+
+    def ct_running(self):
+        return bool(self.ct_thread and self.ct_thread.is_alive())
+
+    # screens
+    def header(self):
+        print(c(BANNER, "yellow", "bold"))
+        print("  " + c("workflow:", "dim") + " " + c("CT logs", "bold") + c(" (static-ct) → ", "dim")
+              + c("httpx", "bold") + c(" (projectdiscovery) → ", "dim") + c("links.md", "bold"))
+        print()
+        print(deps_box())
+        print()
+        self.status_line()
+        print()
+        self.guide()
+
+    def status_line(self):
+        ct = c("running", "green") if self.ct_running() else (
+            c("unavailable", "red") if not HAVE_CRYPTO else c("stopped", "dim"))
+        print(f"  {summary(load(), colored=True)} · ct: {ct}")
+
+    def guide(self):
+        print("  " + c("quick guide", "bold"))
+        for a, b in GUIDE:
+            print(f"    {c(a.ljust(18), 'yellow')} {c(b, 'dim')}")
+        print()
+
+    # commands
+    def do_ct(self, args):
+        sub = args[0] if args else "status"
+        if sub == "start":
+            if self.ct_running():
+                return out(c("  ct already running", "dim"))
+            if not HAVE_CRYPTO:
+                return err("cryptography missing — pip install cryptography")
+            self.ct = CT()
+            self.ct_thread = threading.Thread(target=self.ct.run, kwargs={"quiet": True}, daemon=True)
+            self.ct_thread.start()
+        elif sub == "stop":
+            if not self.ct_running():
+                return out(c("  ct not running", "dim"))
+            self.ct.stop()
+            self.ct_thread.join(timeout=35)
+            out(f"  {c('■', 'red')} ct stopped at {self.ct.pos:,} · {self.ct.hits} hits this session")
+        elif sub == "status":
+            if not self.ct:
+                st = load_state()
+                return out(c(f"  ct stopped · last position {st.get('pos', 0):,} on {st.get('mon', '—')}"
+                             if st else "  ct never started", "dim"))
+            ct = self.ct
+            up = int(time.time() - ct.started) if ct.started else 0
+            lag = max(0, ct.size - ct.pos)
+            out(box("ct status", [
+                f"{c('state'.ljust(11), 'dim')} {c('running', 'green') if self.ct_running() else c('stopped', 'red')}",
+                f"{c('log'.ljust(11), 'dim')} {ct.mon}",
+                f"{c('position'.ljust(11), 'dim')} {ct.pos:,} / {ct.size:,}",
+                f"{c('lag'.ljust(11), 'dim')} {c(f'{lag:,}', 'green' if lag < 5000 else 'yellow')} entries",
+                f"{c('names seen'.ljust(11), 'dim')} {ct.names:,}",
+                f"{c('hits'.ljust(11), 'dim')} {ct.hits}",
+                f"{c('uptime'.ljust(11), 'dim')} {up // 3600}h{up % 3600 // 60:02d}m{up % 60:02d}s"]
+                + ([f"{c('last error'.ljust(11), 'dim')} {c(ct.last_err, 'red')}"] if ct.last_err else [])))
+        else:
+            err("usage: ct start | stop | status")
+
+    def do_set(self, args):
+        if not args:
+            lines = []
+            for k in SETTABLE:
+                v = S[k.replace("-", "_")]
+                v = ",".join(v) if isinstance(v, list) else ("on" if v is True else "off" if v is False else v)
+                lines.append(f"{c(k.ljust(12), 'dim')} {v if v not in ('', None) else c('—', 'dim')}")
+            return out(box("settings (this session)", lines))
+        key = args[0]
+        if key not in SETTABLE:
+            return err(f"unknown setting '{key}'. one of: {', '.join(SETTABLE)}")
+        val = " ".join(args[1:]).strip().strip("\"'")
+        kind, sk = SETTABLE[key], key.replace("-", "_")
+        try:
+            if kind == "bool":
+                S[sk] = val.lower() in ("on", "1", "yes", "true")
+            elif kind == "int":
+                S[sk] = int(val)
+            elif kind == "list":
+                S[sk] = [] if val in ("off", "") else S[sk] + [x for x in val.split(",") if x]
+            else:
+                S[sk] = "" if val == "off" else val
+                if sk == "submission" and S[sk] not in ("up", "all", "unsubmitted"):
+                    S[sk] = "up"
+                    return err("submission: up | all | unsubmitted")
+        except ValueError:
+            return err(f"{key} needs a number")
+        if sk == "submission":
+            export(load())
+        v = S[sk]
+        out(f"  {c('✓', 'green')} {key} = {','.join(v) if isinstance(v, list) else v}")
+
+    def do_help(self, args):
+        if args and args[0] in HELP_CMD:
+            head, _, rest = HELP_CMD[args[0]].partition("\n")
+            return out(f"  {c(head, 'yellow', 'bold')}\n{c(rest, 'dim')}" if rest else f"  {c(head, 'yellow', 'bold')}")
+        out(HELP.format(**{k: c(k + (" (certificate transparency)" if k == "ct" else ""), "bold")
+                           for k in ("adding", "ct", "verify", "tracker", "settings")}))
+
+    def table(self):
+        t = {k: v[0] for k, v in COMMANDS.items() if k not in ("ct", "run")}
+        t.update(ct=self.do_ct, set=self.do_set, help=self.do_help,
+                 guide=lambda a: self.guide(), deps=cmd_deps, about=cmd_about,
+                 status=lambda a: self.status_line())
+        return t
+
+    def complete(self, text, state):
+        line = self.rl.get_line_buffer().lstrip()
+        words = line.split()
+        if len(words) <= 1 and not line.endswith(" "):
+            opts = list(self.table()) + ["q"]
+        elif words[0] in ("help",):
+            opts = list(HELP_CMD)
+        elif words[0] == "ct":
+            opts = ["start", "stop", "status"]
+        elif words[0] == "set" and (len(words) == 1 or (len(words) == 2 and not line.endswith(" "))):
+            opts = list(SETTABLE)
+        elif words[0] in ("ls", "recheck"):
+            opts = ["up", "down", "filtered", "pending", "new", "unsubmitted", "submitted"]
+        elif words[0] in ("show", "mark", "unmark"):
+            opts = list(load())
+        else:
+            opts = []
+        m = [o + " " for o in opts if o.startswith(text)]
+        return m[state] if state < len(m) else None
+
+    def setup_readline(self):
+        if not self.rl:
+            return
+        self.hist = DATA / ".history"
+        try:
+            self.rl.read_history_file(self.hist)
+        except Exception:
+            pass
+        self.rl.set_history_length(1000)
+        self.rl.set_completer(self.complete)
+        self.rl.set_completer_delims(" \t")
+        self.rl.parse_and_bind("tab: complete")
+
+    def dispatch(self, line):
+        import difflib
+        words = shlex.split(line) if line.count('"') % 2 == 0 else line.split()
+        if not words:
+            return True
+        cmd, args = words[0].lower(), words[1:]
+        if cmd in ("q", "quit", "exit"):
+            return False
+        t = self.table()
+        if cmd in t:
+            t[cmd](args)
+        elif split_domains(line):
+            cmd_add(words)
+        else:
+            near = difflib.get_close_matches(cmd, list(t), n=1)
+            err(f"unknown '{cmd}'" + (f" — did you mean {c(near[0], 'yellow')}?" if near else " (help for commands)"))
+        return True
+
+    def loop(self):
+        SHELL_ACTIVE[0] = self
+        DATA.mkdir(parents=True, exist_ok=True)
+        self.setup_readline()
+        if not self.quiet:
+            self.header()
+        else:
+            bad = [f"{n}: {d}" for lvl, n, d, _ in deps_check() if lvl == "fail"]
+            if bad:
+                err("; ".join(bad))
+        try:
+            while True:
+                self.reading = True
+                try:
+                    line = input(self.prompt())
+                except KeyboardInterrupt:
+                    print()
+                    continue
+                except EOFError:
+                    print()
+                    break
+                finally:
+                    self.reading = False
+                try:
+                    if not self.dispatch(line.strip()):
+                        break
+                except KeyboardInterrupt:
+                    print()
+                    err("interrupted")
+                except Exception as e:
+                    err(f"{type(e).__name__}: {e}")
+        finally:
+            if self.ct_running():
+                self.ct.stop()
+                out(c("  stopping ct…", "dim"))
+                self.ct_thread.join(timeout=35)
+            if self.rl:
+                try:
+                    self.rl.write_history_file(self.hist)
+                except Exception:
+                    pass
+            SHELL_ACTIVE[0] = None
+            print(c("  bye. jujur dongo.", "yellow"))
+
+
+def interactive(quiet=False):
+    Shell(quiet).loop()
+
+
 # --- cli ---------------------------------------------------------------
 COMMANDS = {
     "ct": (cmd_ct, "poll CT logs -> data/candidates.csv (Ctrl+C to stop)"),
@@ -839,6 +1237,8 @@ COMMANDS = {
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
     "md": (cmd_md, "rebuild links.md / links.txt / submission.txt [up|all|unsubmitted]"),
+    "deps": (cmd_deps, "dependency check"),
+    "about": (cmd_about, "about jujurdongo"),
 }
 
 
@@ -883,9 +1283,7 @@ def main():
         if k in S and v not in (None, False, "", []):
             S[k] = v
     if not a.cmd:
-        if "interactive" in globals():
-            return interactive(a.quiet)
-        sys.exit("interactive mode not built yet")
+        return interactive(a.quiet)
     if a.cmd not in COMMANDS:
         sys.exit(f"unknown command '{a.cmd}'. commands: {', '.join(COMMANDS)}")
     COMMANDS[a.cmd][0](a.args)
@@ -896,3 +1294,5 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print()
+    except RuntimeError as e:
+        sys.exit(c("[!] ", "red") + str(e))
