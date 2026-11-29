@@ -147,6 +147,64 @@ for us the side effect is what matters: **every new https site shows up in a pub
 before anyone links to it.** a judol site that gets a free let's encrypt cert at 20:31 is in the log at
 20:31. each cert lists the hostnames it's valid for, and those names are our candidates.
 
+### how judol sites get their ssl cert with let's encrypt
+
+a judol operator needs https: without it, chrome shows "not secure" and many in-app browsers and ad
+networks won't load the page. let's encrypt is the easy choice: free, fully automated, no identity
+check, and built into almost every hosting panel (cpanel, plesk, aapanel) and tool (certbot, acme.sh,
+caddy). let's encrypt only proves you **control the domain**, not who you are. that's why a fresh
+judol domain can have a valid cert minutes after it's registered.
+
+the flow is acme (rfc 8555), and it runs automatically, usually triggered by the hosting panel:
+
+```
+ judol operator                 let's encrypt (ca)                ct logs
+ ──────────────                 ──────────────────                ───────
+ registers slot-gacor88.xyz
+ points dns at a server
+        │
+        │ 1. "i want a cert for slot-gacor88.xyz, www.slot-gacor88.xyz"
+        │    (acme order, from certbot / the panel)
+        ├──────────────────────────────►│
+        │                               │
+        │ 2. challenge: prove control   │
+        │◄──────────────────────────────┤
+        │   http-01: serve a token at
+        │     http://slot-gacor88.xyz/.well-known/acme-challenge/<token>
+        │   or dns-01: put a TXT record at _acme-challenge.slot-gacor88.xyz
+        │   (dns-01 is the only way to get a wildcard *.slot-gacor88.xyz)
+        │                               │
+        │ 3. "ready"                    │
+        ├──────────────────────────────►│ 4. checks the token / TXT record
+        │                               │
+        │                               │ 5. builds a PRECERTIFICATE
+        │                               │    (same names, marked "poison" so
+        │                               │     nobody can use it as a real cert)
+        │                               ├──────────────────────────────►│ sycamore or willow
+        │                               ├──────────────────────────────►│ + a log from another operator
+        │                               │◄──────────────────────────────┤ 6. SCTs (signed receipts)
+        │                               │
+        │                               │ 7. signs the FINAL cert with the
+        │                               │    SCTs embedded inside it
+        │ 8. final cert, valid ~90 days │
+        │◄──────────────────────────────┤ (often also logs the final cert)
+        │                               │
+ installs it, site is https
+ auto-renews every ~60 days → a new cert, logged again
+```
+
+what this means for us:
+
+- **step 5 is where we catch them.** the precert hits the log *before* the operator even has their cert.
+  it's in a public tile seconds later, so we usually see the domain before the site has gone live.
+- every name on the cert is public: `www.`, `m.`, `api.`, `admin.`, alternate brand names. operators
+  often put several brands on one cert, and that's a free pivot.
+- wildcards (`*.slot-gacor88.xyz`) show up as `*.` names. `clean()` strips the `*.` so the base domain
+  gets scored.
+- renewals re-log the same names every ~60 days. the `seen` set and `candidates.csv` dedupe them.
+- sites behind cloudflare usually get their edge cert from google trust services or let's encrypt via
+  cloudflare. those may land in other logs, which is one of the coverage gaps in section 10.
+
 ### 2. what sycamore is
 
 let's encrypt runs its own ct logs and names them after trees:
@@ -276,6 +334,88 @@ a partial tile has a `.p/<width>` suffix:
 partial tiles are short-lived. once the tile fills, only the full path works, so always compute the
 width from a fresh checkpoint. the server may gzip responses, and `http_get` unzips them when the first
 two bytes are `1f 8b`.
+
+### the parser, end to end
+
+how one tile from sycamore becomes rows in `candidates.csv`:
+
+```
+ mon.sycamore.ct.letsencrypt.org/2027h1/
+        │
+        │  GET checkpoint
+        ▼
+ ┌───────────────────────────────────────┐
+ │ log.sycamore.ct.letsencrypt.org/2027h1│
+ │ 1534825764        ◄── tree_size()     │   size = 1,534,825,764 entries
+ │ s1bXA7Aq9D…=                          │
+ └───────────────────────────────────────┘
+        │
+        │  pos = 1534825472 (from state.json)
+        │  idx = pos // 256 = 5995412          tile_path(5995412) = "x005/x995/412"
+        │  width = min(256, size − idx×256) = 256 → full tile, no .p/ suffix
+        │
+        │  GET tile/data/x005/x995/412   (fetch_tile, gunzip if 1f 8b)
+        ▼
+ ┌───────────────────────────────────────────────────────────────────────────┐
+ │ ~370 KB of raw bytes: 256 entries packed back to back                     │
+ │                                                                           │
+ │ [entry 0][entry 1][entry 2] … [entry 255]                                 │
+ └───────────────────────────────────────────────────────────────────────────┘
+        │
+        │  parse_tile(): walk the bytes with a cursor i
+        ▼
+ ┌─ one entry ────────────────────────────────────────────────────────────────┐
+ │                                                                            │
+ │  u(8) timestamp     00 00 01 a2 27 80 9c e4  → 2026-11-29 20:31:09 WIB    │
+ │  u(2) entry_type    00 00                    → 0 or 1                     │
+ │                                                                            │
+ │  type 0 (final cert)              type 1 (precert)                         │
+ │  ───────────────────              ─────────────────                        │
+ │  u(3) len → take: der   ◄─ keep   take(32)   issuer key hash  skip         │
+ │  u(2) len → take: ext     skip    u(3) len → tbs              skip         │
+ │  u(2) len → take: chain   skip    u(2) len → ext              skip         │
+ │                                   u(3) len → pre_cert der     ◄─ keep      │
+ │                                   u(2) len → chain            skip         │
+ │                                                                            │
+ │  any other type → ValueError (we'd lose our place in the byte stream)      │
+ │                                                                            │
+ │  yield (timestamp, der)  → cursor is now at the next entry                 │
+ └────────────────────────────────────────────────────────────────────────────┘
+        │
+        │  × 256
+        ▼
+ ┌─ handle_tile(), per (timestamp, der) ──────────────────────────────────────┐
+ │                                                                            │
+ │  k < pos − idx×256 ?  ──yes──► skip (already read before a restart)        │
+ │        │ no                                                                │
+ │        ▼                                                                   │
+ │  cert_names(der)                                                           │
+ │    x509.load_der_x509_certificate ──fail──► empty set, skip                │
+ │    SAN DNSNames + subject CN                                               │
+ │    clean(): lowercase, strip *. and www., drop junk                        │
+ │        │                                                                   │
+ │        ▼  e.g. {"baksana.lol"}                                             │
+ │  name in seen?  ──yes──► skip   (seen is in memory, cleared past 2M)       │
+ │        │ no → add to seen                                                  │
+ │        ▼                                                                   │
+ │  score(name)  strong +3 · weak +1 · noise → 0                              │
+ │        │                                                                   │
+ │        ▼                                                                   │
+ │  score ≥ min_score  and  not already in candidates.csv ?                   │
+ │        │ yes                                                               │
+ │        ▼                                                                   │
+ │  row: domain, score, keywords, cert_ts_wib, entry_index = idx×256 + k,     │
+ │       found_at_wib, log                                                    │
+ └────────────────────────────────────────────────────────────────────────────┘
+        │
+        │  after the whole tile:
+        ▼
+ append new rows → data/candidates.csv        (under LOCK)
+ pos = idx×256 + width → data/state.json      (crash loses at most one tile)
+        │
+        ▼
+ next tile, until pos == size → sleep `interval` → GET checkpoint again
+```
 
 ### 5. inside a data tile (`parse_tile`)
 
