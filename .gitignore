@@ -3,3 +3,7 @@ data/screenshots/
 data/seen.txt
 data/state.json
 __pycache__/
+data/
+links.md
+links.txt
+submission.txt
