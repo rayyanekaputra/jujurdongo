@@ -25,13 +25,15 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `jujurdongo.py` | **the tool**: a single file, all phases |
 | `data/tracker.csv` | source of truth (see columns below) |
 | `data/candidates.csv` | CT hits, append-only |
-| `data/state.json` | CT log + position (resume). gitignored |
-| `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat. gitignored |
+| `data/state.json` | CT log + position (resume) |
+| `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat |
 | `data/.history` | interactive readline history |
 | `links.md` | generated readable table. Never edit by hand |
 | `links.txt` | the same table as plain text, space-aligned |
 | `submission.txt` | hostnames only (domains + subdomains, no paths/queries), one per line |
 | `ct_poc.py`, `judol.py` | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
+
+All of `data/`, plus `links.md`, `links.txt` and `submission.txt`, is **gitignored**: it's local data and generated output, never committed.
 
 Tracker columns (in order): `domain, category, discovery method, seed, ip, asn, nameserver, registrar,
 cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname`.
@@ -59,6 +61,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`.
   - Screenshots run as a **separate httpx pass** (`shoot()`) on the final URLs of `up` domains, **without `-fr`**: `-ss` with `-fr` writes 0-byte PNGs for every site. It always uses `-esb` (otherwise about 3MB of base64 per row) and `-t 5` (at the default 50 threads, headless Chrome yields ~0 PNGs). `-st` defaults to 20s.
   - httpx writes to a temp `data/.tmp-*` dir. Only valid PNGs (checked by the `\x89PNG` signature) are moved to `data/screenshots/<domain>.png/.txt`. Otherwise `evidence link` keeps its old value. Some sites still fail (Cloudflare 403s, JS redirect loops).
+  - **Safety:** the plain httpx pass never runs JS. The `-ss` pass renders in headless Chrome, so **site JS does run** there, though it stays inside the browser. APKs can't run on Linux. Keep `ss` opt-in. Hardening ideas: firejail or a VM, `-system-chrome` (kept up to date), `--proxy`.
   - `migrate_shots()` runs at startup and converts the old `screenshot/<host>/<sha>.png` layout.
   - Statuses: `up <code>`, `up <code> → <final host>` (redirect to a different host), `down` (no result), `filtered` (no result while `-mc`/`-ms` is set), `pending`.
   - If httpx fails or times out, statuses are left unchanged.
