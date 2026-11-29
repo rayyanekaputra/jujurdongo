@@ -196,7 +196,7 @@ the flow is acme (rfc 8555), and it runs automatically, usually triggered by the
 what this means for us:
 
 - **step 5 is where we catch them.** the precert hits the log *before* the operator even has their cert.
-  it's in a public tile seconds later, so we usually see the domain before the site has gone live.
+  it's in a public tile seconds later, so we can see the domain before the site has finished going live.
 - every name on the cert is public: `www.`, `m.`, `api.`, `admin.`, alternate brand names. operators
   often put several brands on one cert, and that's a free pivot.
 - wildcards (`*.slot-gacor88.xyz`) show up as `*.` names. `clean()` strips the `*.` so the base domain
