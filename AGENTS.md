@@ -37,6 +37,8 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
 | `pytest.ini` | `testpaths = tests`, `pythonpath = .` |
 | `requirements.txt` / `requirements-dev.txt` | `cryptography` / + `pytest` |
+| `README.md` / `README.id.md` | very brief user docs, english (main) / bahasa. all lowercase, casual, no emojis |
+| `technicals.md` | technical details, english only, same style. update it when the design changes |
 | `ct_poc.py`, `judol.py` | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
 
 All of `data/`, plus `links.md`, `links.txt` and `submission.txt`, is **gitignored**: it's local data and generated output, never committed.
