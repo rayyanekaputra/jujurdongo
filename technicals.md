@@ -4,7 +4,7 @@ the nerdy bits. for the short version see [README.md](README.md).
 
 ## how it works
 
-1. **ct:** reads new certificates from a static-ct tiled log (c2sp.org/static-ct-api). crt.sh keeps going down and censys/merklemap cost money, so this goes straight to the logs. by default it picks the let's encrypt shard that covers now + 75 days from chrome's log list, since that's where fresh certs land.
+1. **ct:** reads new certificates from a static-ct tiled log (c2sp.org/static-ct-api). crt.sh keeps going down and censys/merklemap cost money, so this goes straight to the logs (full breakdown: [docs/ct.md](docs/ct.md)). by default it picks the let's encrypt shard that covers now + 75 days from chrome's log list, since that's where fresh certs land.
 2. **scoring:** every hostname in a cert gets a score from keyword and regex matches. anything at or above `min_score` goes into `data/candidates.csv`.
 3. **verify:** pending candidates go through projectdiscovery httpx. you get the status code, the redirect target, ip, cname and page title.
 4. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` get regenerated from it on every write.
