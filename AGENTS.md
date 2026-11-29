@@ -23,6 +23,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | path | what |
 |---|---|
 | `jujurdongo.py` | **the tool**: a single file, all phases |
+| `config/config.toml` | settings (committed). Load order: defaults < toml < CLI flags < `set` |
 | `data/tracker.csv` | source of truth (see columns below) |
 | `data/candidates.csv` | CT hits, append-only |
 | `data/state.json` | CT log + position (resume) |
@@ -47,11 +48,13 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py run                   # CT + verify every 60s
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [down] | ls [f] | show <d>
 ./jujurdongo.py mark/unmark <d…> | md [up|all|unsubmitted] | deps | about
+./jujurdongo.py config [show|check|save|reset [-y]]
 ```
 Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
 --from-tip --min-score --kw --kw-weak --kw-file --all --interval --verify-every`; general `--no-color -q --submission`.
 
 ## Design notes / gotchas
+- **Config:** `config/config.toml` is read with stdlib `tomllib`. `save_toml()` writes values in place and keeps comments and alignment. `DEFAULT_TOML` in the script is the reset template; reset backs up to `config/*.bak` (gitignored). `SRC` tracks where each setting came from (default/toml/flag/set). A config check runs on every start: interactive shows a box under deps, subcommands print only `!`/`✗` to stderr. A TOML parse error is fatal (except for the `config` command itself); bad keys or types are warned and skipped. `--st` has no argparse default so it doesn't clobber the toml.
 - **CT:** static-ct tiled logs (c2sp.org/static-ct-api), because crt.sh is down and censys/merklemap are paid. It auto-picks the Let's Encrypt shard covering now+75 days from Chrome's log list. Tiles are 256 entries, and partial tiles are fetched as `.p/<width>`. Fetching is sequential. That kept up during a live test (about 70 hits/min at min-score 3).
 - **Seen set:** names already seen are kept **in memory only** (capped at 2M). `candidates.csv` dedupes hits across restarts. There's no `seen.txt` (it would be about 40M lines/day).
 - **Pending:** a candidate is pending if it's in candidates.csv, has score ≥ min-score, and is **not in tracker.csv**. There's no verified flag, so candidates.csv stays append-only and `ct` + `verify` can run as separate processes.

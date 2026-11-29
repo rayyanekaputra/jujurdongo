@@ -86,6 +86,257 @@ def err(msg):
     out(c("[!] ", "red") + str(msg))
 
 
+# --- config ------------------------------------------------------------
+# config/config.toml: defaults < toml < CLI flags < `set`. stdlib tomllib reads, save_toml writes.
+CONF = ROOT / "config"
+CONF_TOML = CONF / "config.toml"
+DEFAULT_S = dict(S)
+SRC = {k: "default" for k in S}          # where each setting came from
+# (section, toml key) -> S key
+TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "backfill",
+             ("ct", "interval"): "interval", ("ct", "verify_every"): "verify_every",
+             ("ct", "min_score"): "min_score", ("ct", "all"): "all",
+             ("httpx", "path"): "httpx", ("httpx", "ss"): "ss", ("httpx", "st"): "st",
+             ("httpx", "mc"): "mc", ("httpx", "ms"): "ms", ("httpx", "proxy"): "proxy",
+             ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args",
+             ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex",
+             ("output", "submission"): "submission"}
+S.update(keywords="keywords.txt", regex="regex.txt")
+DEFAULT_S.update(keywords="keywords.txt", regex="regex.txt")
+SRC.update(keywords="default", regex="default")
+CHECK = []                               # (lvl, name, detail, hint) from the last load_config()
+
+DEFAULT_TOML = '''# jujurdongo config
+# you can override this in the script or reset it too
+#   override: CLI flags (e.g. --min-score 4) or `set <key> <value>` in interactive mode
+#   reset:    `config reset` (old file backed up to config/config.toml.bak)
+# load order: defaults < this file < CLI flags < `set`
+
+[ct]
+log = "let's encrypt"                       # any substring of a log name in Chrome's list
+# log = "sectigo"
+# log = "tuscolo"
+# log = "sycamore"                          # a specific LE family
+
+mon = ""                                    # auto-pick from `log`
+# mon = "https://<log-host>/<shard>/"       # pin an exact log's monitoring_url
+
+backfill = 4                                # ~1k certificates on first run
+# backfill = 0                              # start at the tip, no history
+# backfill = 40                             # ~10k, a deeper first sweep
+
+interval = 10
+# interval = 5                              # fresher, more requests
+# interval = 30                             # quieter / slow network
+
+verify_every = 60
+# verify_every = 30                         # verify hits sooner
+# verify_every = 300                        # bigger, rarer batches
+
+min_score = 3                               # 1 strong keyword, or 3 weak
+# min_score = 4                             # strong + weak, fewer false positives
+# min_score = 6                             # two strong, very strict
+# min_score = 1                             # catch-all, lots of noise
+
+all = false
+# all = true                                # print every CT name (debug)
+
+[httpx]
+path = ""                                   # auto-detect
+# path = "~/.local/share/go/bin/httpx"     # pin your binary
+# path = "/usr/local/bin/httpx"
+
+ss = false
+# ss = true                                 # capture screenshots (headless Chrome runs site JS)
+
+st = 20
+# st = 10                                   # faster, more failed captures
+# st = 40                                   # slow / Cloudflare-heavy sites
+
+mc = ""                                     # keep every status
+# mc = "200"                                # only live pages
+# mc = "200,301,302"                        # live + redirects (redirects are common for judol)
+
+ms = ""                                     # no body filter
+# ms = "slot|gacor"                         # only keep pages whose body says so
+# ms = "deposit|daftar|login"               # landing pages with signup/deposit forms
+
+proxy = ""
+# proxy = "http://127.0.0.1:8080"           # local HTTP proxy (e.g. Burp)
+# proxy = "socks5://127.0.0.1:9050"         # Tor
+# proxy = "socks5://user:pass@host:1080"
+
+rl = 20
+# rl = 5                                    # gentle / avoid getting blocked
+# rl = 50                                   # big backlog
+
+timeout = 10
+# timeout = 5                               # skip slow hosts fast
+# timeout = 20                              # slow hosting
+
+args = ""
+# args = "-td"                              # tech detection
+# args = "-H 'User-Agent: Mozilla/5.0'"     # custom header
+# args = "-retries 2 -random-agent"
+
+[scoring]
+keywords = "keywords.txt"
+# keywords = "keywords-strict.txt"          # swap in another set in config/
+# keywords = "/abs/path/shared-kw.txt"      # absolute path also works
+
+regex = "regex.txt"
+# regex = "regex-experimental.txt"
+
+[output]
+submission = "up"                           # only live hosts in submission.txt
+# submission = "all"                        # every tracked host
+# submission = "unsubmitted"                # only ones not marked yet
+'''
+
+
+def conf_path(p):
+    p = Path(os.path.expanduser(p))
+    return p if p.is_absolute() else CONF / p
+
+
+def load_config():
+    """config.toml -> S. fills CHECK. returns False on a fatal parse error."""
+    import tomllib
+    CHECK.clear()
+    if not CONF_TOML.exists():
+        CHECK.append(("dflt", "config.toml", "missing → defaults", "config reset"))
+        return True
+    try:
+        t = tomllib.loads(CONF_TOML.read_text())
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        CHECK.append(("fail", "config.toml", f"parse error: {e}", "fix it or: config reset toml"))
+        return False
+    bad, n = [], 0
+    for sec, body in t.items():
+        if not isinstance(body, dict):
+            bad.append(f"stray key '{sec}'")
+            continue
+        for k, v in body.items():
+            sk = TOML_KEYS.get((sec, k))
+            if not sk:
+                bad.append(f"unknown [{sec}] {k}")
+                continue
+            want = type(DEFAULT_S[sk])
+            if type(v) is not want:
+                bad.append(f"[{sec}] {k} should be {want.__name__}")
+                continue
+            if sk == "submission" and v not in ("up", "all", "unsubmitted"):
+                bad.append(f"[{sec}] {k}: up | all | unsubmitted")
+                continue
+            S[sk], SRC[sk] = (os.path.expanduser(v) if sk == "httpx" else v), "toml"
+            n += 1
+    CHECK.append(("ok", "config.toml", f"ok ({n} keys)", ""))
+    CHECK.extend(("warn", "config.toml", b, "skipped") for b in bad)
+    return True
+
+
+def toml_val(v):
+    return ("true" if v else "false") if isinstance(v, bool) else \
+        str(v) if isinstance(v, int) else json.dumps(v, ensure_ascii=False)
+
+
+def save_toml():
+    """write current S into config.toml, keeping comments and layout"""
+    text = CONF_TOML.read_text() if CONF_TOML.exists() else DEFAULT_TOML
+    lines, sec, done = text.splitlines(), None, set()
+    for i, l in enumerate(lines):
+        m = re.match(r"\s*\[(\w+)\]\s*$", l)
+        if m:
+            sec = m.group(1)
+            continue
+        m = re.match(r"(\s*)(\w+)(\s*=\s*)(\"(?:[^\"\\]|\\.)*\"|[^#\s]*)(.*)$", l)
+        if m and (sec, m.group(2)) in TOML_KEYS:
+            sk = TOML_KEYS[(sec, m.group(2))]
+            new = toml_val(S[sk])
+            tail = m.group(5)
+            if tail.strip().startswith("#"):      # keep the comment column
+                gap = len(tail) - len(tail.lstrip()) + len(m.group(4)) - len(new)
+                tail = " " * max(1, gap) + tail.lstrip()
+            lines[i] = m.group(1) + m.group(2) + m.group(3) + new + tail
+            done.add((sec, m.group(2)))
+    for (s, k), sk in TOML_KEYS.items():       # keys missing from the file: add under their section
+        if (s, k) in done:
+            continue
+        idx = next((i for i, l in enumerate(lines) if l.strip() == f"[{s}]"), None)
+        if idx is None:
+            lines += ["", f"[{s}]"]
+            idx = len(lines) - 1
+        lines.insert(idx + 1, f"{k} = {toml_val(S[sk])}")
+    CONF.mkdir(exist_ok=True)
+    atomic_write(CONF_TOML, "\n".join(lines) + "\n")
+
+
+def backup(p):
+    if p.exists():
+        shutil.copy2(p, p.with_name(p.name + ".bak"))
+
+
+def confirm(q, args):
+    if "-y" in args or "--yes" in args or S.get("yes"):
+        return True
+    try:
+        return input(f"  {q} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def config_box():
+    sym = {"ok": c("✓", "green"), "dflt": c("·", "gray"), "warn": c("!", "yellow"), "fail": c("✗", "red")}
+    lines = []
+    for lvl, name, detail, hint in CHECK:
+        col = {"ok": None, "dflt": "gray", "warn": "yellow", "fail": "red"}[lvl]
+        lines.append(f"{sym[lvl]} {name.ljust(13)} {c(detail, col) if col else detail}")
+        if hint and lvl in ("warn", "fail"):
+            lines.append(" " * 16 + c("→ " + hint, "dim"))
+    ov = [f"{k}={toml_val(S[k]).strip(chr(34))}" for k in DEFAULT_S
+          if SRC.get(k) != "default" and S[k] != DEFAULT_S[k]]
+    lines.append(f"{sym['dflt']} {'overrides'.ljust(13)} {', '.join(ov) if ov else c('none', 'gray')}")
+    return box("config check", lines)
+
+
+def config_problems(quiet=False):
+    """non-interactive: print only ! and ✗ lines to stderr"""
+    for lvl, name, detail, hint in CHECK:
+        if lvl == "fail" or (lvl == "warn" and not quiet):
+            print(c("[!] " if lvl == "warn" else "[✗] ", "yellow" if lvl == "warn" else "red")
+                  + f"{name}: {detail}", file=sys.stderr)
+
+
+def cmd_config(args):
+    sub = args[0] if args and not args[0].startswith("-") else "show"
+    rest = [a for a in args[1:] if not a.startswith("-")]
+    if sub == "show":
+        lines = [f"{c(sk.ljust(13), 'dim')} {toml_val(S[sk]).ljust(22)} {c(SRC.get(sk, 'default'), 'gray')}"
+                 for sk in TOML_KEYS.values()]
+        out(box(f"config ({CONF_TOML.relative_to(ROOT)})", lines))
+    elif sub == "check":
+        load_config()
+        out(config_box())
+    elif sub == "save":
+        save_toml()
+        out(f"  {c('✓', 'green')} saved {CONF_TOML.relative_to(ROOT)}")
+    elif sub == "reset":
+        what = rest or ["toml"]
+        if any(w not in ("toml",) for w in what):
+            return err("usage: config reset [toml] [-y]")
+        if not confirm("reset config.toml to defaults? (backup → config.toml.bak)", args):
+            return out(c("  cancelled", "dim"))
+        CONF.mkdir(exist_ok=True)
+        backup(CONF_TOML)
+        atomic_write(CONF_TOML, DEFAULT_TOML)
+        for k in TOML_KEYS.values():
+            S[k], SRC[k] = DEFAULT_S[k], "default"
+        load_config()
+        out(f"  {c('✓', 'green')} reset {CONF_TOML.relative_to(ROOT)}")
+    else:
+        err("usage: config [show | check | save | reset [toml] [-y]]")
+
+
 # --- domains -----------------------------------------------------------
 HOST_RE = re.compile(r"(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+"
                      r"(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})")
@@ -1006,6 +1257,7 @@ GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
          ("show <domain>", "all fields for one domain"),
          ("mark <domain>", "flag as submitted"),
          ("set ss on", "httpx options: ss, mc, ms, proxy, min-score, kw"),
+         ("config save/reset", "persist settings to config/config.toml"),
          ("help · about · q", "")]
 
 HELP = """  {adding}
@@ -1039,6 +1291,12 @@ HELP = """  {adding}
     set min-score N       CT hit threshold
     set kw a,b            add strong keywords (kw-weak for weak)
 
+  {config}
+    config                show settings + where each came from (default/toml/flag/set)
+    config check          re-run the config check
+    config save           write current settings to config/config.toml
+    config reset          restore defaults (backup → config/*.bak)
+
   deps · about · guide · help [cmd] · q"""
 
 HELP_CMD = {
@@ -1053,6 +1311,7 @@ HELP_CMD = {
     "unmark": "unmark <domain> [...]",
     "md": "md [up|all|unsubmitted]\n  rebuild links.md, links.txt, submission.txt. mode = which rows go to submission.txt",
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
+    "config": "config [show | check | save | reset [toml] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
 }
@@ -1100,6 +1359,7 @@ class Shell:
               + c("httpx", "bold") + c(" (projectdiscovery) → ", "dim") + c("links.md", "bold"))
         print()
         print(deps_box())
+        print(config_box())
         print()
         self.status_line()
         print()
@@ -1180,6 +1440,7 @@ class Shell:
                     return err("submission: up | all | unsubmitted")
         except ValueError:
             return err(f"{key} needs a number")
+        SRC[sk] = "set"
         if sk == "submission":
             export(load())
         v = S[sk]
@@ -1190,7 +1451,7 @@ class Shell:
             head, _, rest = HELP_CMD[args[0]].partition("\n")
             return out(f"  {c(head, 'yellow', 'bold')}\n{c(rest, 'dim')}" if rest else f"  {c(head, 'yellow', 'bold')}")
         out(HELP.format(**{k: c(k + (" (certificate transparency)" if k == "ct" else ""), "bold")
-                           for k in ("adding", "ct", "verify", "tracker", "settings")}))
+                           for k in ("adding", "ct", "verify", "tracker", "settings", "config")}))
 
     def table(self):
         t = {k: v[0] for k, v in COMMANDS.items() if k not in ("ct", "run")}
@@ -1208,6 +1469,8 @@ class Shell:
             opts = list(HELP_CMD)
         elif words[0] == "ct":
             opts = ["start", "stop", "status"]
+        elif words[0] == "config":
+            opts = ["show", "check", "save", "reset"]
         elif words[0] == "set" and (len(words) == 1 or (len(words) == 2 and not line.endswith(" "))):
             opts = list(SETTABLE)
         elif words[0] in ("ls", "recheck"):
@@ -1260,6 +1523,7 @@ class Shell:
             bad = [f"{n}: {d}" for lvl, n, d, _ in deps_check() if lvl == "fail"]
             if bad:
                 err("; ".join(bad))
+            config_problems(True)
         try:
             while True:
                 self.reading = True
@@ -1313,6 +1577,7 @@ COMMANDS = {
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
     "md": (cmd_md, "rebuild links.md / links.txt / submission.txt [up|all|unsubmitted]"),
     "deps": (cmd_deps, "dependency check"),
+    "config": (cmd_config, "config/config.toml [show|check|save|reset]"),
     "about": (cmd_about, "about jujurdongo"),
 }
 
@@ -1327,7 +1592,7 @@ def build_parser():
     g = ap.add_argument_group("httpx")
     g.add_argument("--httpx", help="path to projectdiscovery httpx")
     g.add_argument("--ss", action="store_true", help="screenshots -> data/screenshots/<domain>.png/.txt")
-    g.add_argument("--st", type=int, default=20, help="screenshot timeout, seconds (default 20)")
+    g.add_argument("--st", type=int, help="screenshot timeout, seconds (default 20)")
     g.add_argument("--mc", help="match status codes, e.g. 200,302")
     g.add_argument("--ms", help="match body string, e.g. 'slot|gacor'")
     g.add_argument("--proxy", help="http/socks proxy for httpx")
@@ -1347,6 +1612,7 @@ def build_parser():
     g.add_argument("--interval", type=int, help="CT poll seconds (default 10)")
     g.add_argument("--verify-every", type=int, help="run: verify batch seconds (default 60)")
     ap.add_argument("--submission", choices=["up", "all", "unsubmitted"], help="submission.txt rows")
+    ap.add_argument("-y", "--yes", action="store_true", help="config/kw reset: don't ask")
     return ap
 
 
@@ -1355,9 +1621,16 @@ def main():
     a = build_parser().parse_args()
     if a.no_color:
         COLOR = False
+    ok = load_config()
     for k, v in vars(a).items():
         if k in S and v not in (None, False, "", []):
-            S[k] = v
+            S[k], SRC[k] = v, "flag"
+    S["yes"] = a.yes
+    if not ok and a.cmd != "config":
+        config_problems()
+        sys.exit(c("[✗] ", "red") + "config.toml is broken. fix it or: ./jujurdongo.py config reset")
+    if a.cmd and a.cmd != "config":
+        config_problems(a.quiet)
     migrate_shots()
     if not a.cmd:
         return interactive(a.quiet)

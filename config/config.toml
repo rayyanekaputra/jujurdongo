@@ -1,0 +1,85 @@
+# jujurdongo config
+# you can override this in the script or reset it too
+#   override: CLI flags (e.g. --min-score 4) or `set <key> <value>` in interactive mode
+#   reset:    `config reset` (old file backed up to config/config.toml.bak)
+# load order: defaults < this file < CLI flags < `set`
+
+[ct]
+log = "let's encrypt"                       # any substring of a log name in Chrome's list
+# log = "sectigo"
+# log = "tuscolo"
+# log = "sycamore"                          # a specific LE family
+
+mon = ""                                    # auto-pick from `log`
+# mon = "https://<log-host>/<shard>/"       # pin an exact log's monitoring_url
+
+backfill = 4                                # ~1k certificates on first run
+# backfill = 0                              # start at the tip, no history
+# backfill = 40                             # ~10k, a deeper first sweep
+
+interval = 10
+# interval = 5                              # fresher, more requests
+# interval = 30                             # quieter / slow network
+
+verify_every = 60
+# verify_every = 30                         # verify hits sooner
+# verify_every = 300                        # bigger, rarer batches
+
+min_score = 3                               # 1 strong keyword, or 3 weak
+# min_score = 4                             # strong + weak, fewer false positives
+# min_score = 6                             # two strong, very strict
+# min_score = 1                             # catch-all, lots of noise
+
+all = false
+# all = true                                # print every CT name (debug)
+
+[httpx]
+path = ""                                   # auto-detect
+# path = "~/.local/share/go/bin/httpx"     # pin your binary
+# path = "/usr/local/bin/httpx"
+
+ss = false
+# ss = true                                 # capture screenshots (headless Chrome runs site JS)
+
+st = 20
+# st = 10                                   # faster, more failed captures
+# st = 40                                   # slow / Cloudflare-heavy sites
+
+mc = ""                                     # keep every status
+# mc = "200"                                # only live pages
+# mc = "200,301,302"                        # live + redirects (redirects are common for judol)
+
+ms = ""                                     # no body filter
+# ms = "slot|gacor"                         # only keep pages whose body says so
+# ms = "deposit|daftar|login"               # landing pages with signup/deposit forms
+
+proxy = ""
+# proxy = "http://127.0.0.1:8080"           # local HTTP proxy (e.g. Burp)
+# proxy = "socks5://127.0.0.1:9050"         # Tor
+# proxy = "socks5://user:pass@host:1080"
+
+rl = 20
+# rl = 5                                    # gentle / avoid getting blocked
+# rl = 50                                   # big backlog
+
+timeout = 10
+# timeout = 5                               # skip slow hosts fast
+# timeout = 20                              # slow hosting
+
+args = ""
+# args = "-td"                              # tech detection
+# args = "-H 'User-Agent: Mozilla/5.0'"     # custom header
+# args = "-retries 2 -random-agent"
+
+[scoring]
+keywords = "keywords.txt"
+# keywords = "keywords-strict.txt"          # swap in another set in config/
+# keywords = "/abs/path/shared-kw.txt"      # absolute path also works
+
+regex = "regex.txt"
+# regex = "regex-experimental.txt"
+
+[output]
+submission = "up"                           # only live hosts in submission.txt
+# submission = "all"                        # every tracked host
+# submission = "unsubmitted"                # only ones not marked yet
