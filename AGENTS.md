@@ -38,6 +38,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `pytest.ini` | `testpaths = tests`, `pythonpath = .` |
 | `requirements.txt` / `requirements-dev.txt` | `cryptography` / + `pytest` |
 | `README.md` / `README.id.md` | very brief user docs, english (main) / bahasa. all lowercase, casual, no emojis |
+| `docs/demo.tape` → `docs/demo.gif` | readme header gif. rebuild with `vhs docs/demo.tape` from the repo root (runs on a temp copy, no network). keep it ≤30s |
 | `technicals.md` | technical details, english only, same style. update it when the design changes |
 | `ct_poc.py`, `judol.py` | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
 

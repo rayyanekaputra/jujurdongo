@@ -1,8 +1,10 @@
 # jujurdongo
 
+![jujurdongo demo](docs/demo.gif)
+
 [bahasa indonesia](README.id.md) · [technical details](technicals.md)
 
-"jujur dongo" is bahasa for "don't lie, idiot". it's a small tool for the imphnen anti-judol hackathon: it finds online gambling (judol) domains in certificate transparency logs, checks if they're live with httpx, and keeps a tracker you can submit from.
+"jujur dongo" is bahasa for "dont lie, idiot". its a small tool for the imphnen anti-judol hackathon. it digs judol (online gambling) domains out of certificate transparency logs, checks if theyre still up with httpx, and keeps a tracker you can submit straight from.
 
 ```
 ct logs → keyword scoring → httpx → tracker → links.md / submission.txt
@@ -25,8 +27,8 @@ go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ./jujurdongo.py add situs.com
 ```
 
-results land in `links.md` and `submission.txt`. settings live in `config/`.
+results end up in `links.md` and `submission.txt`. settings are in `config/`.
 
 ## rules
 
-no registering, depositing, logging in, or downloading apks on target sites. no manual browsing either, everything goes through httpx.
+dont sign up, deposit, log in, or download apks on target sites. dont open them in a browser either, everything goes through httpx.
