@@ -33,6 +33,7 @@ S = {"ss": False, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
      "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False}
 
+csv.field_size_limit(16 * 1024 * 1024)
 LOCK = threading.RLock()   # guards tracker + candidates when ct runs in a thread
 
 
@@ -228,6 +229,194 @@ def export(rows):
     atomic_write(SUBMISSION, "\n".join(subs) + ("\n" if subs else ""))
 
 
+# --- httpx verify ------------------------------------------------------
+JUDI_TITLE = re.compile(r"slot|gacor|togel|toto|judi|casino|kasino|poker|maxwin|"
+                        r"taruhan|sbobet|rtp|jackpot|scatter|bandar|bola", re.I)
+_HX = {}
+
+
+def find_httpx():
+    """-> (path, version) for projectdiscovery httpx, or (None, reason)"""
+    key = S["httpx"]
+    if key in _HX:
+        return _HX[key]
+    cands = [S["httpx"]] if S["httpx"] else [
+        shutil.which("httpx"), str(Path.home() / "go/bin/httpx"),
+        str(Path.home() / ".local/share/go/bin/httpx")]
+    res, reason = None, "not found on PATH (go install github.com/projectdiscovery/httpx/cmd/httpx@latest)"
+    for p in dict.fromkeys(x for x in cands if x):
+        if not os.access(p, os.X_OK):
+            continue
+        try:
+            o = subprocess.run([p, "-version"], capture_output=True, text=True, timeout=5)
+            txt = ANSI_RE.sub("", o.stdout + o.stderr)
+        except Exception as e:
+            reason = f"{p}: {e}"
+            continue
+        if "projectdiscovery" in txt.lower():
+            m = re.search(r"Current Version:\s*(\S+)", txt)
+            res = (p, m.group(1) if m else "?")
+            break
+        reason = f"{p} is not projectdiscovery httpx (python httpx?) — ignored"
+    _HX[key] = res or (None, reason)
+    return _HX[key]
+
+
+def httpx_cmd(hx, listfile):
+    cmd = [hx, "-l", listfile, "-j", "-silent", "-nc", "-sc", "-title", "-location", "-fr",
+           "-ip", "-cname", "-td", "-server", "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
+    if S["ss"]:
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        cmd += ["-ss", "-esb", "-srd", str(SHOTS)]
+    if S["mc"]:
+        cmd += ["-mc", S["mc"]]
+    if S["ms"]:
+        cmd += ["-ms", S["ms"]]
+    if S["proxy"]:
+        cmd += ["-http-proxy", S["proxy"]]
+    if S["httpx_args"]:
+        cmd += shlex.split(S["httpx_args"])
+    return cmd
+
+
+def parse_hx(d):
+    """httpx json line -> tracker fields"""
+    chain = d.get("chain_status_codes") or [d.get("status_code", 0)]
+    final = clean(d.get("final_url") or d.get("location") or "")
+    src = clean(d.get("input", ""))
+    st = f"up {chain[0]}"
+    if final and final != src:
+        st += f" → {final}"
+    elif len(chain) > 1:
+        st = f"up {chain[-1]}"
+    shot = d.get("screenshot_path") or ""
+    if shot:
+        try:
+            shot = str(Path(shot).resolve().relative_to(ROOT))
+        except ValueError:
+            pass
+    return {"live status": st, "ip": d.get("host_ip") or ",".join(d.get("a") or []),
+            "cname": ",".join(d.get("cname") or []), "title": (d.get("title") or "").strip(),
+            "evidence link": shot}
+
+
+def urllib_check(d):
+    ctx = ssl._create_unverified_context()
+    for scheme in ("https", "http"):
+        try:
+            req = urllib.request.Request(f"{scheme}://{d}", headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=S["timeout"], context=ctx) as r:
+                return {"live status": f"up {r.status}"}
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                return {"live status": f"up {e.code}"}
+        except Exception:
+            pass
+    return {"live status": "down"}
+
+
+class Spinner:
+    def __init__(self, msg):
+        self.msg, self.stop = msg, threading.Event()
+        self.on = sys.stderr.isatty() and not SHELL_ACTIVE[0] or (SHELL_ACTIVE[0] and sys.stderr.isatty())
+
+    def __enter__(self):
+        if self.on:
+            self.t = threading.Thread(target=self._spin, daemon=True)
+            self.t.start()
+        else:
+            out(c(f"  {self.msg}", "dim"))
+        return self
+
+    def _spin(self):
+        i = 0
+        while not self.stop.wait(0.1):
+            sys.stderr.write(f"\r  {c('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[i % 10], 'yellow')} {c(self.msg, 'dim')}")
+            sys.stderr.flush()
+            i += 1
+
+    def __exit__(self, *a):
+        self.stop.set()
+        if self.on:
+            self.t.join()
+            sys.stderr.write("\r\x1b[K")
+            sys.stderr.flush()
+
+
+def verify_domains(doms, quiet=False):
+    """probe doms, write results into tracker (rows must already exist)"""
+    doms = list(dict.fromkeys(doms))
+    if not doms:
+        return {}
+    hx, ver = find_httpx()
+    res, failed = {}, False
+    with Spinner(f"verifying {len(doms)} domain{'s' * (len(doms) > 1)} via "
+                 f"{'httpx' if hx else 'urllib (httpx missing)'}…"):
+        if hx:
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+                f.write("\n".join(doms) + "\n")
+            try:
+                p = subprocess.run(httpx_cmd(hx, f.name), capture_output=True, text=True,
+                                   stdin=subprocess.DEVNULL,
+                                   timeout=60 + len(doms) * (S["timeout"] + 2))
+                for line in p.stdout.splitlines():
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    k = clean(d.get("input", ""))
+                    if k in doms and k not in res:
+                        res[k] = parse_hx(d)
+                if p.returncode and not res:
+                    err(f"httpx exit {p.returncode}: {p.stderr.strip()[-200:]}")
+                    failed = True
+            except subprocess.TimeoutExpired:
+                err("httpx timed out — statuses left unchanged")
+                failed = True
+            finally:
+                os.unlink(f.name)
+        else:
+            for d in doms:
+                res[d] = urllib_check(d)
+    if failed:
+        return res
+    miss = "filtered" if (hx and (S["mc"] or S["ms"])) else "down"
+    dw = min(max(len(d) for d in doms), 40)
+    with LOCK:
+        rows = load()
+        for d in doms:
+            r = rows.get(d)
+            if not r:
+                continue
+            fields = res.get(d, {"live status": miss})
+            r.update({k: v for k, v in fields.items() if v or k == "live status"})
+            if not r["category"] and JUDI_TITLE.search(r["title"]):
+                r["category"] = "judi"
+            if not quiet:
+                out(result_line(r, dw))
+        save(rows)
+    return res
+
+
+def result_line(r, dw=30):
+    st = r["live status"]
+    dot = c("●", "green" if st.startswith("up 2") else "cyan" if st.startswith("up 3")
+            else "yellow" if st.startswith("up") else "gray" if st == "filtered" else "red")
+    stc = color_status(trunc(st, 34))
+    stc += " " * max(0, 12 - vlen(stc))
+    return (f"  {dot} {stc} {trunc(r['domain'], dw).ljust(dw)}  "
+            f"{c(trunc(r['title'], 48), 'bold') if r['title'] else ''}  {c(r['ip'], 'dim')}").rstrip()
+
+
+def cmd_recheck(args):
+    rows = load()
+    f = args[0] if args else "all"
+    doms = [d for d, r in rows.items() if match_filter(r, f)]
+    if not doms:
+        return out(c("  (nothing to recheck)", "dim"))
+    verify_domains(doms)
+
+
 # --- tracker commands --------------------------------------------------
 def cmd_add(args, verify=True):
     bad = []
@@ -245,11 +434,8 @@ def cmd_add(args, verify=True):
         for d in fresh:
             rows[d] = new_row(d)
         save(rows)
-    if fresh and verify and "verify_domains" in globals():
+    if fresh and verify:
         verify_domains(fresh)
-    elif fresh:
-        for d in fresh:
-            out(f"  {c('+', 'green')} {d}")
 
 
 def match_filter(r, f):
@@ -334,6 +520,7 @@ COMMANDS = {
     "show": (cmd_show, "every field for one domain"),
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
+    "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
     "md": (cmd_md, "rebuild links.md / links.txt / submission.txt [up|all|unsubmitted]"),
 }
 
@@ -345,6 +532,15 @@ def build_parser():
     ap.add_argument("args", nargs="*")
     ap.add_argument("--no-color", action="store_true")
     ap.add_argument("-q", "--quiet", action="store_true", help="interactive: skip banner/guide")
+    g = ap.add_argument_group("httpx")
+    g.add_argument("--httpx", help="path to projectdiscovery httpx")
+    g.add_argument("--ss", action="store_true", help="screenshots (httpx -ss) -> data/screenshots")
+    g.add_argument("--mc", help="match status codes, e.g. 200,302")
+    g.add_argument("--ms", help="match body string, e.g. 'slot|gacor'")
+    g.add_argument("--proxy", help="http/socks proxy for httpx")
+    g.add_argument("--rl", type=int, help="requests/sec (default 20)")
+    g.add_argument("--timeout", type=int, help="seconds (default 10)")
+    g.add_argument("--httpx-args", help="raw extra httpx flags")
     ap.add_argument("--submission", choices=["up", "all", "unsubmitted"], help="submission.txt rows")
     return ap
 
