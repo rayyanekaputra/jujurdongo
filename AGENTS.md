@@ -73,7 +73,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 - **httpx:** this must be **ProjectDiscovery's** httpx, checked via `-version`. Python's `httpx` CLI is rejected. On this machine it's at `~/.local/share/go/bin/httpx` (v1.12.0).
   - Run it with `stdin=DEVNULL`, or it hangs waiting on a non-terminal stdin.
   - Both passes go through `run_hx()` (`Popen`, streams `-j` lines as they arrive, a `Timer` kills it on timeout → `TimeoutExpired`). The spinner shows `n/N · <last finished domain> <status>`; httpx only emits when a domain is done, so the in-flight one isn't knowable.
-  - Verbose (`-v` / `set verbose on`, not a toml key): `vlog()` prints the httpx command, per-domain chain/final url/ip/cname/tech/title, misses, stderr tail and per-screenshot reasons.
+  - Verbose (`[httpx] verbose`, default **on**; `-v` / `set verbose on|off`): `vlog()` prints the httpx command, per-domain chain/final url/ip/cname/tech/title, misses, stderr tail and per-screenshot reasons.
   - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`.
   - Screenshots run as a **separate httpx pass** (`shoot()`) on the final URLs of `up` domains, **without `-fr`**: `-ss` with `-fr` writes 0-byte PNGs for every site. It always uses `-esb` (otherwise about 3MB of base64 per row) and `-t 5` (at the default 50 threads, headless Chrome yields ~0 PNGs). `-st` defaults to 20s.
   - httpx writes to a temp `data/.tmp-*` dir. Only valid PNGs (checked by the `\x89PNG` signature) are moved to `data/screenshots/<domain>.png/.txt`. Otherwise `evidence link` keeps its old value. Some sites still fail (Cloudflare 403s, JS redirect loops).

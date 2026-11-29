@@ -31,7 +31,7 @@ COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserv
 S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
      "httpx_args": "", "httpx": "", "submission": "up", "min_score": 3,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
-     "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": False}
+     "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": True}
 
 csv.field_size_limit(16 * 1024 * 1024)
 LOCK = threading.RLock()   # guards tracker + candidates when ct runs in a thread
@@ -106,7 +106,7 @@ TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "ba
              ("ct", "min_score"): "min_score", ("ct", "all"): "all",
              ("httpx", "path"): "httpx", ("httpx", "ss"): "ss", ("httpx", "st"): "st",
              ("httpx", "mc"): "mc", ("httpx", "ms"): "ms", ("httpx", "proxy"): "proxy",
-             ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args",
+             ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args", ("httpx", "verbose"): "verbose",
              ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex",
              ("output", "submission"): "submission"}
 S.update(keywords="keywords.txt", regex="regex.txt")
@@ -186,6 +186,9 @@ args = ""
 # args = "-td"                              # tech detection
 # args = "-H 'User-Agent: Mozilla/5.0'"     # custom header
 # args = "-retries 2 -random-agent"
+
+verbose = true                              # verify prints httpx command, per-domain detail, stderr
+# verbose = false                           # just the result lines
 
 [scoring]
 keywords = "keywords.txt"

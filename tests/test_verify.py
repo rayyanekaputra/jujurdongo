@@ -172,6 +172,7 @@ def test_verbose_shows_cmd_detail_and_stderr(hx, capsys):
 
 def test_verbose_off_is_quiet(hx, capsys):
     track("a.com")
+    j.S["verbose"] = False
     hx.main = [{"input": "a.com", "status_code": 200}]
     j.verify_domains(["a.com"])
     o = capsys.readouterr().out

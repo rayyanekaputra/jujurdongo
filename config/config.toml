@@ -71,6 +71,9 @@ args = ""
 # args = "-H 'User-Agent: Mozilla/5.0'"     # custom header
 # args = "-retries 2 -random-agent"
 
+verbose = true                              # verify prints httpx command, per-domain detail, stderr
+# verbose = false                           # just the result lines
+
 [scoring]
 keywords = "keywords.txt"
 # keywords = "keywords-strict.txt"          # swap in another set in config/
