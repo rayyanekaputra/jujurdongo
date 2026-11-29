@@ -39,8 +39,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `requirements.txt` / `requirements-dev.txt` | `cryptography` / + `pytest` |
 | `README.md` / `README.id.md` | very brief user docs, english (main) / bahasa. all lowercase, casual, no emojis |
 | `docs/demo.tape` → `docs/demo.gif` | readme header gif. rebuild with `vhs docs/demo.tape` from the repo root (runs on a temp copy, no network). keep it ≤30s |
-| `docs/ct.md` | ct logs explained: sycamore/shards, checkpoint, tile paths, binary tile parsing, curl examples. update it if the CT code changes |
-| `technicals.md` | technical details, english only, same style. update it when the design changes |
+| `technicals.md` | technical details, english only, same style. update it when the design changes. `## ct details` has the full ct breakdown (sycamore/shards, checkpoint, tile paths, binary parsing, curl examples); update it if the CT code changes |
 | `ct_poc.py`, `judol.py` | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
 
 All of `data/`, plus `links.md`, `links.txt` and `submission.txt`, is **gitignored**: it's local data and generated output, never committed.
