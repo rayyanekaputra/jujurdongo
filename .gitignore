@@ -1,0 +1,5 @@
+.venv/
+data/screenshots/
+data/seen.txt
+data/state.json
+__pycache__/
