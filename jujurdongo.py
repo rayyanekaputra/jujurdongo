@@ -417,6 +417,302 @@ def cmd_recheck(args):
     verify_domains(doms)
 
 
+# --- CT (static-ct / tiled logs, c2sp.org/static-ct-api) ---------------
+try:
+    from cryptography import x509
+    HAVE_CRYPTO = True
+except ImportError:
+    HAVE_CRYPTO = False
+
+LOG_LIST = "https://www.gstatic.com/ct/log_list/v3/all_logs_list.json"
+TILE = 256
+CAND_COLS = ["domain", "score", "keywords", "cert_ts_wib", "entry_index", "found_at_wib", "log"]
+
+STRONG_BASE = [r"gacor", r"togel", r"maxwin", r"slot", r"toto", r"judi", r"casino", r"kasino",
+               r"poker", r"sbobet", r"scatter", r"jackpot", r"pragmatic", r"zeus", r"olympus",
+               r"mahjong", r"bandar", r"taruhan", r"(?<![a-z])jp\d", r"(?<![a-z])rtp"]
+WEAK_BASE = [r"(?<!\d)(?:88|77|303)(?!\d)", r"4d", r"win", r"hoki", r"bet(?!a)", r"spin",
+             r"bonus", r"depo", r"cuan"]
+NOISE = re.compile(r"slotted|timeslot|slots?-?booking|cloudflare|amazonaws|azure|google|"
+                   r"microsoft|(?:^|\.)[0-9a-f]{16,}\.", re.I)
+_SCORE = {}
+
+
+def scoring():
+    """(strong_re, weak_re) built from defaults + --kw / --kw-weak / --kw-file"""
+    key = (tuple(S["kw"]), tuple(S["kw_weak"]), S["kw_file"])
+    if key not in _SCORE:
+        strong, weak = STRONG_BASE + [re.escape(k) for k in S["kw"]], \
+            WEAK_BASE + [re.escape(k) for k in S["kw_weak"]]
+        if S["kw_file"]:
+            for line in Path(S["kw_file"]).read_text().splitlines():
+                parts = line.split("#")[0].split()
+                if len(parts) == 2 and parts[0].isdigit():
+                    (strong if int(parts[0]) >= 3 else weak).append(re.escape(parts[1]))
+                elif len(parts) == 1:
+                    strong.append(re.escape(parts[0]))
+        _SCORE.clear()
+        _SCORE[key] = (re.compile("|".join(strong), re.I), re.compile("|".join(weak), re.I))
+    return _SCORE[key]
+
+
+def score(domain):
+    if NOISE.search(domain):
+        return 0, []
+    strong, weak = scoring()
+    hits = [m.group(0).lower() for m in strong.finditer(domain)]
+    s = 3 * len(hits)
+    w = [m.group(0).lower() for m in weak.finditer(domain)]
+    return s + len(w), hits + w
+
+
+def http_get(url, timeout=30):
+    import gzip
+    req = urllib.request.Request(url, headers={"User-Agent": f"jujurdongo/{VERSION}",
+                                               "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read()
+    return gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+
+
+def tiled_logs():
+    j = json.loads(http_get(LOG_LIST))
+    for op in j["operators"]:
+        for lg in op.get("tiled_logs", []):
+            yield op["name"], lg
+
+
+def pick_log(name_filter):
+    """certs issued now expire ~60-90 days out -> shard covering now+75d"""
+    target = datetime.now(timezone.utc) + timedelta(days=75)
+    for op, lg in tiled_logs():
+        if name_filter.lower() not in (op + lg.get("description", "")).lower():
+            continue
+        if not {"usable", "qualified"} & set(lg.get("state", {})):
+            continue
+        ti = lg.get("temporal_interval")
+        if ti:
+            start = datetime.fromisoformat(ti["start_inclusive"].replace("Z", "+00:00"))
+            end = datetime.fromisoformat(ti["end_exclusive"].replace("Z", "+00:00"))
+            if not (start <= target < end):
+                continue
+        return lg
+    raise RuntimeError(f"no usable tiled log matching '{name_filter}'")
+
+
+def tree_size(mon):
+    return int(http_get(mon + "checkpoint").decode().splitlines()[1])
+
+
+def tile_path(n):
+    parts = []
+    while True:
+        parts.insert(0, f"{n % 1000:03d}")
+        n //= 1000
+        if n == 0:
+            break
+    return "/".join(["x" + p for p in parts[:-1]] + [parts[-1]])
+
+
+def fetch_tile(mon, idx, size):
+    width = min(TILE, size - idx * TILE)
+    url = f"{mon}tile/data/{tile_path(idx)}" + (f".p/{width}" if width < TILE else "")
+    return http_get(url), width
+
+
+def parse_tile(data):
+    """TileLeaf entries -> (timestamp_ms, cert_der)"""
+    i, n = 0, len(data)
+
+    def take(k):
+        nonlocal i
+        v = data[i:i + k]
+        i += k
+        return v
+
+    def u(k):
+        return int.from_bytes(take(k), "big")
+
+    while i < n:
+        ts, etype = u(8), u(2)
+        if etype == 0:            # x509_entry: cert, extensions, chain
+            der = take(u(3))
+            take(u(2)); take(u(2))
+        elif etype == 1:          # precert_entry: issuer hash, tbs, ext, pre_certificate, chain
+            take(32); take(u(3)); take(u(2))
+            der = take(u(3))
+            take(u(2))
+        else:
+            raise ValueError(f"unknown entry_type {etype}")
+        yield ts, der
+
+
+def cert_names(der):
+    try:
+        cert = x509.load_der_x509_certificate(der)
+    except Exception:
+        return set()
+    names = set()
+    try:
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+        names.update(san.value.get_values_for_type(x509.DNSName))
+    except Exception:
+        pass
+    try:
+        names.update(str(a.value) for a in cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME))
+    except Exception:
+        pass
+    return {d for d in (clean(x) for x in names) if d}
+
+
+def load_state():
+    try:
+        return json.loads(STATE.read_text())
+    except Exception:
+        return {}
+
+
+def known_candidates():
+    if not CANDS.exists():
+        return {}
+    with open(CANDS, newline="") as f:
+        return {r["domain"]: r for r in csv.DictReader(f)}
+
+
+class CT:
+    """CT poller; run() blocks, stop() from another thread"""
+
+    def __init__(self, on_hit=None):
+        self.ev = threading.Event()
+        self.on_hit = on_hit or (lambda d, s, kw: out(
+            f"  {c('[ct] +', 'magenta')} {c(str(s).rjust(2), 'red' if s >= 6 else 'yellow', 'bold')}  "
+            f"{d.ljust(40)} {c(','.join(kw), 'bold')}"))
+        self.mon, self.pos, self.size, self.names, self.hits = "", 0, 0, 0, 0
+        self.seen = set()
+        self.started = None
+        self.last_err = ""
+
+    def stop(self):
+        self.ev.set()
+
+    def setup(self):
+        if not HAVE_CRYPTO:
+            raise RuntimeError("cryptography not installed (pip install cryptography)")
+        mon = S["mon"] or pick_log(S["log"])["monitoring_url"]
+        self.mon = mon if mon.endswith("/") else mon + "/"
+        self.size = tree_size(self.mon)
+        st = load_state()
+        if st.get("mon") == self.mon and not S["from_tip"]:
+            self.pos = st["pos"]
+            lag = self.size - self.pos
+            out(c(f"  [ct] resuming {self.mon} at {self.pos:,} ({lag:,} behind)", "dim"))
+            if lag > 2_000_000:
+                out(c("  [ct] that's a big backlog — use --from-tip to skip ahead", "yellow"))
+        else:
+            self.pos = max(0, (self.size // TILE - S["backfill"]) * TILE)
+            out(c(f"  [ct] {self.mon} size {self.size:,}, starting at {self.pos:,}", "dim"))
+        self.known = set(known_candidates())
+
+    def save_state(self):
+        atomic_write(STATE, json.dumps({"mon": self.mon, "pos": self.pos,
+                                        "updated": now_wib()}))
+
+    def handle_tile(self, idx, data, width):
+        skip = self.pos - idx * TILE
+        new = []
+        for k, (ts, der) in enumerate(parse_tile(data)):
+            if k < skip:
+                continue
+            for d in cert_names(der):
+                if d in self.seen:
+                    continue
+                if len(self.seen) > 2_000_000:   # bound memory; candidates.csv dedupes hits
+                    self.seen.clear()
+                self.seen.add(d)
+                self.names += 1
+                if S["all"]:
+                    out(c(f"    {d}", "dim"))
+                s, kw = score(d)
+                if s >= S["min_score"] and d not in self.known:
+                    self.known.add(d)
+                    cts = datetime.fromtimestamp(ts / 1000, WIB).strftime("%Y-%m-%d %H:%M")
+                    new.append({"domain": d, "score": s, "keywords": ",".join(kw),
+                                "cert_ts_wib": cts, "entry_index": idx * TILE + k,
+                                "found_at_wib": now_wib(), "log": self.mon})
+                    self.hits += 1
+                    self.on_hit(d, s, kw)
+        if new:
+            with LOCK:
+                first = not CANDS.exists()
+                CANDS.parent.mkdir(parents=True, exist_ok=True)
+                with open(CANDS, "a", newline="") as f:
+                    w = csv.DictWriter(f, fieldnames=CAND_COLS)
+                    if first:
+                        w.writeheader()
+                    w.writerows(new)
+        self.pos = idx * TILE + width
+        self.save_state()
+
+    def run(self, quiet=False):
+        self.started = time.time()
+        self.setup()
+        while not self.ev.is_set():
+            try:
+                self.size = tree_size(self.mon)
+                while self.pos < self.size and not self.ev.is_set():
+                    idx = self.pos // TILE
+                    data, width = fetch_tile(self.mon, idx, self.size)
+                    self.handle_tile(idx, data, width)
+                if not quiet:
+                    out(c(f"  [ct] at {self.pos:,}/{self.size:,} · {self.names:,} names · "
+                          f"{self.hits} hits", "dim"))
+                self.last_err = ""
+            except Exception as e:
+                self.last_err = str(e)
+                err(f"[ct] {e}")
+            self.ev.wait(S["interval"])
+
+
+def pending():
+    """candidates >= min-score not yet in tracker, best first"""
+    rows = load()
+    cs = [r for d, r in known_candidates().items()
+          if d not in rows and int(r["score"] or 0) >= S["min_score"]]
+    return sorted(cs, key=lambda r: -int(r["score"]))
+
+
+def cmd_pending(args):
+    cs = pending()
+    if not cs:
+        return out(c("  no pending candidates", "dim"))
+    n = int(args[0]) if args and args[0].isdigit() else 30
+    for r in cs[:n]:
+        s = int(r["score"])
+        out(f"  {c(str(s).rjust(2), 'red' if s >= 6 else 'yellow', 'bold')}  {r['domain'].ljust(45)} "
+            f"{c(r['keywords'], 'bold')}  {c(r['cert_ts_wib'], 'dim')}")
+    out(c(f"  {len(cs)} pending" + (f" (showing {n})" if len(cs) > n else ""), "dim"))
+
+
+def cmd_verify(args, batch=200):
+    cs = pending()
+    if not cs:
+        return out(c("  no pending candidates", "dim"))
+    with LOCK:
+        rows = load()
+        for r in cs:
+            rows[r["domain"]] = new_row(r["domain"], "ct", seed=r["keywords"],
+                                        cert_date=r["cert_ts_wib"],
+                                        **{"found at (WIB)": r["cert_ts_wib"]})
+        save(rows)
+    doms = [r["domain"] for r in cs]
+    for i in range(0, len(doms), batch):
+        verify_domains(doms[i:i + batch])
+
+
+def cmd_ct(args):
+    CT().run()
+
+
 # --- tracker commands --------------------------------------------------
 def cmd_add(args, verify=True):
     bad = []
@@ -515,6 +811,9 @@ def cmd_md(args):
 
 # --- cli ---------------------------------------------------------------
 COMMANDS = {
+    "ct": (cmd_ct, "poll CT logs -> data/candidates.csv (Ctrl+C to stop)"),
+    "pending": (cmd_pending, "CT candidates not yet verified [N]"),
+    "verify": (cmd_verify, "httpx on all pending candidates"),
     "add": (lambda a: cmd_add(a), "add + verify domains"),
     "ls": (cmd_ls, "list tracked domains [up|down|new|unsubmitted|<text>]"),
     "show": (cmd_show, "every field for one domain"),
@@ -541,6 +840,18 @@ def build_parser():
     g.add_argument("--rl", type=int, help="requests/sec (default 20)")
     g.add_argument("--timeout", type=int, help="seconds (default 10)")
     g.add_argument("--httpx-args", help="raw extra httpx flags")
+    g = ap.add_argument_group("ct")
+    g.add_argument("--log", help="log name filter for auto-pick (default: let's encrypt)")
+    g.add_argument("--mon", help="monitoring_url of a specific tiled log")
+    g.add_argument("--backfill", type=int, help="tiles back on first run (default 4)")
+    g.add_argument("--from-tip", action="store_true", help="ignore saved position")
+    g.add_argument("--min-score", type=int, help="candidate threshold (default 3)")
+    g.add_argument("--kw", type=lambda x: x.split(","), help="extra strong keywords a,b")
+    g.add_argument("--kw-weak", type=lambda x: x.split(","), help="extra weak keywords a,b")
+    g.add_argument("--kw-file", help="lines: '<weight> <word>' (>=3 strong) or '<word>'")
+    g.add_argument("--all", action="store_true", help="print every CT name (noisy)")
+    g.add_argument("--interval", type=int, help="CT poll seconds (default 10)")
+    g.add_argument("--verify-every", type=int, help="run: verify batch seconds (default 60)")
     ap.add_argument("--submission", choices=["up", "all", "unsubmitted"], help="submission.txt rows")
     return ap
 
