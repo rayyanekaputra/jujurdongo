@@ -26,7 +26,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/tracker.csv` | source of truth (see columns below) |
 | `data/candidates.csv` | CT hits, append-only |
 | `data/state.json` | CT log + position (resume). gitignored |
-| `data/screenshots/` | httpx `-ss` output. gitignored |
+| `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat. gitignored |
 | `data/.history` | interactive readline history |
 | `links.md` | generated readable table. Never edit by hand |
 | `links.txt` | the same table as plain text, space-aligned |
@@ -46,7 +46,7 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [down] | ls [f] | show <d>
 ./jujurdongo.py mark/unmark <d…> | md [up|all|unsubmitted] | deps | about
 ```
-Flags: httpx `--ss --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
+Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
 --from-tip --min-score --kw --kw-weak --kw-file --all --interval --verify-every`; general `--no-color -q --submission`.
 
 ## Design notes / gotchas
@@ -57,7 +57,9 @@ Flags: httpx `--ss --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; 
 - **httpx:** this must be **ProjectDiscovery's** httpx, checked via `-version`. Python's `httpx` CLI is rejected. On this machine it's at `~/.local/share/go/bin/httpx` (v1.12.0).
   - Run it with `stdin=DEVNULL`, or it hangs waiting on a non-terminal stdin.
   - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`.
-  - `-ss` is always run with `-esb`, otherwise about 3MB of base64 lands in the JSON and the CSV.
+  - Screenshots run as a **separate httpx pass** (`shoot()`) on the final URLs of `up` domains, **without `-fr`**: `-ss` with `-fr` writes 0-byte PNGs for every site. It always uses `-esb` (otherwise about 3MB of base64 per row) and `-t 5` (at the default 50 threads, headless Chrome yields ~0 PNGs). `-st` defaults to 20s.
+  - httpx writes to a temp `data/.tmp-*` dir. Only valid PNGs (checked by the `\x89PNG` signature) are moved to `data/screenshots/<domain>.png/.txt`. Otherwise `evidence link` keeps its old value. Some sites still fail (Cloudflare 403s, JS redirect loops).
+  - `migrate_shots()` runs at startup and converts the old `screenshot/<host>/<sha>.png` layout.
   - Statuses: `up <code>`, `up <code> → <final host>` (redirect to a different host), `down` (no result), `filtered` (no result while `-mc`/`-ms` is set), `pending`.
   - If httpx fails or times out, statuses are left unchanged.
   - If httpx is missing, it falls back to a basic urllib check.

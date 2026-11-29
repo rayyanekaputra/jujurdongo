@@ -28,7 +28,7 @@ COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserv
         "archive link", "found at (WIB)", "submitted", "cluster id", "title", "cname"]
 
 # session settings; CLI flags and `set` both write here
-S = {"ss": False, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
+S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
      "httpx_args": "", "httpx": "", "submission": "up", "min_score": 3,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
      "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False}
@@ -263,11 +263,9 @@ def find_httpx():
 
 
 def httpx_cmd(hx, listfile):
+    # no -ss here: httpx -ss with -fr writes 0-byte pngs; screenshots run in shoot()
     cmd = [hx, "-l", listfile, "-j", "-silent", "-nc", "-sc", "-title", "-location", "-fr",
            "-ip", "-cname", "-td", "-server", "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
-    if S["ss"]:
-        SHOTS.mkdir(parents=True, exist_ok=True)
-        cmd += ["-ss", "-esb", "-srd", str(SHOTS)]
     if S["mc"]:
         cmd += ["-mc", S["mc"]]
     if S["ms"]:
@@ -289,15 +287,83 @@ def parse_hx(d):
         st += f" → {final}"
     elif len(chain) > 1:
         st = f"up {chain[-1]}"
-    shot = d.get("screenshot_path") or ""
-    if shot:
-        try:
-            shot = str(Path(shot).resolve().relative_to(ROOT))
-        except ValueError:
-            pass
-    return {"live status": st, "ip": d.get("host_ip") or ",".join(d.get("a") or []),
-            "cname": ",".join(d.get("cname") or []), "title": (d.get("title") or "").strip(),
-            "evidence link": shot}
+    return {"_url": d.get("final_url") or d.get("url") or "","live status": st, "ip": d.get("host_ip") or ",".join(d.get("a") or []),
+            "cname": ",".join(d.get("cname") or []), "title": (d.get("title") or "").strip()}
+
+
+def valid_png(p):
+    try:
+        with open(p, "rb") as f:
+            return f.read(8) == b"\x89PNG\r\n\x1a\n"
+    except OSError:
+        return False
+
+
+def place_shot(dom, png):
+    """move httpx's <srd>/screenshot/<host>/<sha>.png (+ response .txt) to SHOTS/<dom>.png/.txt"""
+    png = Path(png)
+    if not valid_png(png):
+        return ""
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    os.replace(png, SHOTS / f"{dom}.png")
+    txt = png.parent.parent.parent / "response" / png.parent.name / (png.stem + ".txt")
+    if txt.is_file():
+        os.replace(txt, SHOTS / f"{dom}.txt")
+    return str((SHOTS / f"{dom}.png").relative_to(ROOT))
+
+
+def shoot(hx, targets):
+    """targets {domain: url} -> {domain: evidence path}; separate pass without -fr.
+    -t 5: at the default 50 threads headless chrome yields ~0 pngs"""
+    tmp = Path(tempfile.mkdtemp(prefix=".tmp-", dir=DATA))
+    lst = tmp / "list.txt"
+    lst.write_text("\n".join(targets.values()) + "\n")
+    back = {}
+    for d, u in targets.items():
+        back.setdefault(u, d)
+    cmd = [hx, "-l", str(lst), "-j", "-silent", "-nc", "-ss", "-esb", "-srd", str(tmp / "out"), "-t", "5",
+           "-st", str(S["st"]), "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
+    if S["proxy"]:
+        cmd += ["-http-proxy", S["proxy"]]
+    got = {}
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=60 + len(targets) * (S["st"] + S["timeout"] + 2))
+        for line in p.stdout.splitlines():
+            try:
+                j = json.loads(line)
+            except ValueError:
+                continue
+            d = back.get(j.get("input", ""))
+            if d and j.get("screenshot_path") and d not in got:
+                ev = place_shot(d, j["screenshot_path"])
+                if ev:
+                    got[d] = ev
+    except subprocess.TimeoutExpired:
+        err("httpx screenshot pass timed out")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return got
+
+
+def migrate_shots():
+    """old layout data/screenshots/{screenshot,response}/<host>/<sha>.* -> flat <host>.png/.txt"""
+    old = SHOTS / "screenshot"
+    if not old.is_dir():
+        return
+    with LOCK:
+        rows = load()
+        for png in old.glob("*/*.png"):
+            ev = place_shot(png.parent.name, png)
+            r = rows.get(png.parent.name)
+            if r:
+                r["evidence link"] = ev
+        for r in rows.values():
+            if "data/screenshots/screenshot/" in r["evidence link"]:
+                r["evidence link"] = ""
+        save(rows)
+    shutil.rmtree(old, ignore_errors=True)
+    shutil.rmtree(SHOTS / "response", ignore_errors=True)
 
 
 def urllib_check(d):
@@ -378,6 +444,14 @@ def verify_domains(doms, quiet=False):
         else:
             for d in doms:
                 res[d] = urllib_check(d)
+    if hx and S["ss"] and not failed:
+        targets = {d: v["_url"] or d for d, v in res.items() if v["live status"].startswith("up")}
+        if targets:
+            with Spinner(f"screenshotting {len(targets)}…"):
+                for d, ev in shoot(hx, targets).items():
+                    res[d]["evidence link"] = ev
+    for v in res.values():
+        v.pop("_url", None)
     if failed:
         return res
     miss = "filtered" if (hx and (S["mc"] or S["ms"])) else "down"
@@ -957,7 +1031,8 @@ HELP = """  {adding}
 
   {settings}
     set                   show current settings
-    set ss on|off         screenshots (httpx -ss)
+    set ss on|off         screenshots (httpx -ss) -> data/screenshots/<domain>.png/.txt
+    set st N              screenshot timeout, seconds
     set mc 200,302        match status codes  (set mc off to clear)
     set ms "slot|gacor"   match body string
     set proxy <url>       route httpx through proxy
@@ -977,12 +1052,12 @@ HELP_CMD = {
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
     "unmark": "unmark <domain> [...]",
     "md": "md [up|all|unsubmitted]\n  rebuild links.md, links.txt, submission.txt. mode = which rows go to submission.txt",
-    "set": "set [key value]\n  ss on|off · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
+    "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
 }
 
-SETTABLE = {"ss": "bool", "mc": "str", "ms": "str", "proxy": "str", "rl": "int", "timeout": "int",
+SETTABLE = {"ss": "bool", "st": "int", "mc": "str", "ms": "str", "proxy": "str", "rl": "int", "timeout": "int",
             "min-score": "int", "kw": "list", "kw-weak": "list", "submission": "str",
             "httpx-args": "str", "interval": "int", "all": "bool"}
 
@@ -1251,7 +1326,8 @@ def build_parser():
     ap.add_argument("-q", "--quiet", action="store_true", help="interactive: skip banner/guide")
     g = ap.add_argument_group("httpx")
     g.add_argument("--httpx", help="path to projectdiscovery httpx")
-    g.add_argument("--ss", action="store_true", help="screenshots (httpx -ss) -> data/screenshots")
+    g.add_argument("--ss", action="store_true", help="screenshots -> data/screenshots/<domain>.png/.txt")
+    g.add_argument("--st", type=int, default=20, help="screenshot timeout, seconds (default 20)")
     g.add_argument("--mc", help="match status codes, e.g. 200,302")
     g.add_argument("--ms", help="match body string, e.g. 'slot|gacor'")
     g.add_argument("--proxy", help="http/socks proxy for httpx")
@@ -1282,6 +1358,7 @@ def main():
     for k, v in vars(a).items():
         if k in S and v not in (None, False, "", []):
             S[k] = v
+    migrate_shots()
     if not a.cmd:
         return interactive(a.quiet)
     if a.cmd not in COMMANDS:
