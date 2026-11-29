@@ -1,0 +1,43 @@
+"""every test runs against a throwaway ROOT (tmp_path): real data/ and config/ are never touched"""
+import pytest
+
+import jujurdongo as j
+
+PATHS = {"DATA": "data", "TRACKER": "data/tracker.csv", "CANDS": "data/candidates.csv",
+         "STATE": "data/state.json", "SHOTS": "data/screenshots", "LINKS_MD": "links.md",
+         "LINKS_TXT": "links.txt", "SUBMISSION": "submission.txt", "CONF": "config",
+         "CONF_TOML": "config/config.toml"}
+
+
+@pytest.fixture(autouse=True)
+def iso(tmp_path, monkeypatch):
+    monkeypatch.setattr(j, "ROOT", tmp_path)
+    for name, rel in PATHS.items():
+        monkeypatch.setattr(j, name, tmp_path / rel)
+    monkeypatch.setattr(j, "COLOR", False)
+    j.S.clear()
+    j.S.update({k: (list(v) if isinstance(v, list) else v) for k, v in j.DEFAULT_S.items()})
+    j.SRC.clear()
+    j.SRC.update({k: "default" for k in j.S})
+    j.KW[:], j.RX[:] = list(j.DEFAULT_KW), list(j.DEFAULT_RE)
+    j.KW_SRC[0] = j.RX_SRC[0] = "default"
+    j._VER[0] += 1
+    j._SCORE.clear()
+    j._HX.clear()
+    j.CHECK.clear()
+    j.SHELL_ACTIVE[0] = None
+    return tmp_path
+
+
+@pytest.fixture
+def no_httpx(monkeypatch):
+    """verify path without httpx: urllib fallback stubbed to 'down'"""
+    monkeypatch.setattr(j, "find_httpx", lambda: (None, "stubbed"))
+    monkeypatch.setattr(j, "urllib_check", lambda d: {"live status": "down"})
+
+
+def row(domain, **kw):
+    r = j.new_row(domain)
+    for k, v in kw.items():
+        r[k.replace("_", " ")] = v
+    return r
