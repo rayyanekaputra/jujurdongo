@@ -1,3 +1,4 @@
+import io
 import json
 import subprocess
 from types import SimpleNamespace
@@ -16,15 +17,22 @@ def hx(iso, monkeypatch):
     st = SimpleNamespace(main=[], shots=[], rc=0, raise_=None, calls=[])
     monkeypatch.setattr(j, "find_httpx", lambda: ("/fake/httpx", "v1"))
 
-    def run(cmd, **kw):
-        st.calls.append(cmd)
-        assert kw.get("stdin") is subprocess.DEVNULL          # else httpx hangs
-        if st.raise_:
-            raise st.raise_
-        lines = st.shots if "-ss" in cmd else st.main
-        return SimpleNamespace(stdout="\n".join(map(json.dumps, lines)) + "\nnot json\n",
-                               stderr="boom", returncode=st.rc)
-    monkeypatch.setattr(j.subprocess, "run", run)
+    class Popen:
+        def __init__(self, cmd, **kw):
+            st.calls.append(cmd)
+            assert kw.get("stdin") is subprocess.DEVNULL      # else httpx hangs
+            if st.raise_:
+                raise st.raise_
+            lines = st.shots if "-ss" in cmd else st.main
+            self.stdout = io.StringIO("\n".join(map(json.dumps, lines)) + "\nnot json\n")
+            self.stderr = io.StringIO("boom\n")
+
+        def wait(self):
+            return st.rc
+
+        def kill(self):
+            pass
+    monkeypatch.setattr(j.subprocess, "Popen", Popen)
     return st
 
 
@@ -149,3 +157,32 @@ def test_find_httpx_accepts_projectdiscovery(iso):
     fake.chmod(0o755)
     j.S["httpx"] = str(fake)
     assert j.find_httpx() == (str(fake), "v9.9.9")
+
+
+def test_verbose_shows_cmd_detail_and_stderr(hx, capsys):
+    track("a.com", "b.com")
+    j.S["verbose"] = True
+    hx.main = [{"input": "a.com", "chain_status_codes": [301, 200], "final_url": "https://a.com/x",
+                "host_ip": "1.2.3.4", "title": "Slot"}]
+    j.verify_domains(["a.com", "b.com"])
+    o = capsys.readouterr().out
+    assert "$ /fake/httpx -l" in o and "chain [301, 200]" in o and "https://a.com/x" in o
+    assert "boom" in o and "b.com: no httpx result -> down" in o
+
+
+def test_verbose_off_is_quiet(hx, capsys):
+    track("a.com")
+    hx.main = [{"input": "a.com", "status_code": 200}]
+    j.verify_domains(["a.com"])
+    o = capsys.readouterr().out
+    assert "$ " not in o and "boom" not in o
+
+
+def test_verbose_screenshot_reasons(hx, capsys):
+    track("a.com", "b.com")
+    j.S.update(ss=True, verbose=True)
+    hx.main = [{"input": d, "status_code": 200} for d in ("a.com", "b.com")]
+    hx.shots = [{"input": "a.com"}]
+    j.verify_domains(["a.com", "b.com"])
+    o = capsys.readouterr().out
+    assert "a.com: no screenshot_path" in o and "b.com: no result from httpx" in o

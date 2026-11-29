@@ -57,11 +57,12 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py run                   # CT + verify every 60s
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [down] | ls [f] | show <d>
 ./jujurdongo.py mark/unmark <d…> | md [up|all|unsubmitted] | deps | about
+./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   # deletes local data, keeps config/ + history
 ./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]
 ./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset]
 ```
 Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
---from-tip --min-score --kw --kw-weak --kw-file --all --interval --verify-every`; general `--no-color -q --submission`.
+--from-tip --min-score --kw --kw-weak --kw-file --all --interval --verify-every`; general `--no-color -q -v --submission`.
 
 ## Design notes / gotchas
 - **Config:** `config/config.toml` is read with stdlib `tomllib`. `save_toml()` writes values in place and keeps comments and alignment. `DEFAULT_TOML` in the script is the reset template; reset backs up to `config/*.bak` (gitignored). `SRC` tracks where each setting came from (default/toml/flag/set). A config check runs on every start: interactive shows a box under deps, subcommands print only `!`/`✗` to stderr. A TOML parse error is fatal (except for the `config` command itself); bad keys or types are warned and skipped. `--st` has no argparse default so it doesn't clobber the toml.
@@ -71,6 +72,8 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 - **Scoring:** STRONG keywords are +3, WEAK keywords +1, and a NOISE match makes the score 0. Patterns come from `config/keywords.txt` + `config/regex.txt` (paths set in `[scoring]`); a file that exists **replaces** the built-in `DEFAULT_KW`/`DEFAULT_RE`, a missing one falls back to them. `kw` edits are in memory until `kw save`; `_VER` invalidates the `_SCORE` cache so a running CT thread picks changes up. Changing patterns doesn't rescore existing candidates. In the shell, `kw` lines skip `shlex` so regex backslashes survive. `--kw`/`--kw-weak`/`--kw-file` still add on top for one run. `--kw-file` lines are `<weight> <word>` (weight ≥ 3 makes it strong) or a bare `<word>` (strong). Known noisy matches: `hototools.jp` (toto), `slot-manager.com`, `.rtp.` dev subdomains, `*.chatgpt.site` (sloth).
 - **httpx:** this must be **ProjectDiscovery's** httpx, checked via `-version`. Python's `httpx` CLI is rejected. On this machine it's at `~/.local/share/go/bin/httpx` (v1.12.0).
   - Run it with `stdin=DEVNULL`, or it hangs waiting on a non-terminal stdin.
+  - Both passes go through `run_hx()` (`Popen`, streams `-j` lines as they arrive, a `Timer` kills it on timeout → `TimeoutExpired`). The spinner shows `n/N · <last finished domain> <status>`; httpx only emits when a domain is done, so the in-flight one isn't knowable.
+  - Verbose (`-v` / `set verbose on`, not a toml key): `vlog()` prints the httpx command, per-domain chain/final url/ip/cname/tech/title, misses, stderr tail and per-screenshot reasons.
   - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`.
   - Screenshots run as a **separate httpx pass** (`shoot()`) on the final URLs of `up` domains, **without `-fr`**: `-ss` with `-fr` writes 0-byte PNGs for every site. It always uses `-esb` (otherwise about 3MB of base64 per row) and `-t 5` (at the default 50 threads, headless Chrome yields ~0 PNGs). `-st` defaults to 20s.
   - httpx writes to a temp `data/.tmp-*` dir. Only valid PNGs (checked by the `\x89PNG` signature) are moved to `data/screenshots/<domain>.png/.txt`. Otherwise `evidence link` keeps its old value. Some sites still fail (Cloudflare 403s, JS redirect loops).
@@ -81,6 +84,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - If httpx is missing, it falls back to a basic urllib check.
 - The category is set to `judi` automatically when the page title matches gambling words. Otherwise it's left blank for a human.
 - All data writes are atomic (temp file + `os.replace`). `LOCK` guards the files when CT runs in a thread.
+- **clear:** `CLEAR` maps targets to paths; asks via `confirm()` (`-y` skips). The shell refuses while the ct thread runs.
 - **Interactive mode:**
   - `out()` routes output through `Shell.emit`, which redraws the prompt so background `[ct] +` lines don't mangle typed input.
   - Prompt colors are wrapped in `\001`/`\002` for readline.
@@ -89,7 +93,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 ## Testing
 - Run `.venv/bin/python -m pytest` (about 0.3s). **Run it before every commit**, and add or adjust a test with each change or fix. You shouldn't need to launch the app to check your work.
 - Isolation: the autouse `iso` fixture in `tests/conftest.py` points `ROOT`, `DATA`, `TRACKER`, `CANDS`, `STATE`, `SHOTS`, `LINKS_*`, `SUBMISSION`, `CONF`, `CONF_TOML` at `tmp_path` and resets `S`/`SRC`/`KW`/`RX`/caches. A new module-level path global must be added to `PATHS` there, or tests will write into the real repo.
-- No network, no httpx, no Chrome: httpx is faked by monkeypatching `subprocess.run` (`hx` fixture in `test_verify.py`, which also asserts `stdin=DEVNULL`). CT tiles are built in-test from self-signed certs (`test_ct.py`). The `no_httpx` fixture stubs the urllib fallback.
+- No network, no httpx, no Chrome: httpx is faked by monkeypatching `subprocess.Popen` (`hx` fixture in `test_verify.py`, which also asserts `stdin=DEVNULL`). CT tiles are built in-test from self-signed certs (`test_ct.py`). The `no_httpx` fixture stubs the urllib fallback.
 - Helpers: `conftest.row(domain, live_status=..., found_at_wib=...)` builds a tracker row (underscores → spaces; it asserts the column exists).
 - Found a real bug while writing a test? Don't fix it in the same pass: mark the test `@pytest.mark.xfail(reason="BUG: ...", strict=True)` and report it. Open ones: `test_shell.py::test_python_minimum_matches_tomllib`.
 - Known false positives are pinned as current behaviour in `test_scoring.py` (`hototools.jp`, `slot-manager.com`). If noise tuning fixes them, update those cases.

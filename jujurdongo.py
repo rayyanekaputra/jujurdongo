@@ -31,7 +31,7 @@ COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserv
 S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
      "httpx_args": "", "httpx": "", "submission": "up", "min_score": 3,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
-     "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False}
+     "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": False}
 
 csv.field_size_limit(16 * 1024 * 1024)
 LOCK = threading.RLock()   # guards tracker + candidates when ct runs in a thread
@@ -80,6 +80,14 @@ def out(*a):
 
 
 SHELL_ACTIVE = [None]
+
+
+def vlog(*a):
+    """verbose-only detail line; clears a spinner line first"""
+    if S.get("verbose"):
+        if sys.stderr.isatty():
+            sys.stderr.write("\r\x1b[K")
+        out(c("    " + " ".join(str(x) for x in a), "dim"))
 
 
 def err(msg):
@@ -537,6 +545,37 @@ def httpx_cmd(hx, listfile):
     return cmd
 
 
+def run_hx(cmd, timeout, on_json):
+    """run httpx, call on_json(dict) per -j line as it arrives -> (returncode, stderr).
+    raises subprocess.TimeoutExpired like subprocess.run"""
+    vlog("$ " + shlex.join(cmd))
+    t0, killed, errs = time.time(), [], []
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         stdin=subprocess.DEVNULL, text=True)
+    te = threading.Thread(target=lambda: errs.extend(p.stderr), daemon=True)
+    te.start()
+    timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
+    timer.start()
+    try:
+        for line in p.stdout:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            on_json(d)
+        rc = p.wait()
+    finally:
+        timer.cancel()
+    te.join(2)
+    if killed:
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    tail = [ln.rstrip() for ln in errs if ln.strip()][-20:]
+    vlog(f"httpx exit {rc} in {time.time() - t0:.1f}s" + (" · stderr:" if tail else ""))
+    for ln in tail:
+        vlog("  " + ln)
+    return rc, "".join(errs)
+
+
 def parse_hx(d):
     """httpx json line -> tracker fields"""
     chain = d.get("chain_status_codes") or [d.get("status_code", 0)]
@@ -572,7 +611,7 @@ def place_shot(dom, png):
     return str((SHOTS / f"{dom}.png").relative_to(ROOT))
 
 
-def shoot(hx, targets):
+def shoot(hx, targets, sp=None):
     """targets {domain: url} -> {domain: evidence path}; separate pass without -fr.
     -t 5: at the default 50 threads headless chrome yields ~0 pngs"""
     tmp = Path(tempfile.mkdtemp(prefix=".tmp-", dir=DATA))
@@ -585,24 +624,30 @@ def shoot(hx, targets):
            "-st", str(S["st"]), "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
     if S["proxy"]:
         cmd += ["-http-proxy", S["proxy"]]
-    got = {}
+    got, seen = {}, set()
+
+    def on_json(j):
+        d = back.get(j.get("input", ""))
+        if not d or d in seen:
+            return
+        seen.add(d)
+        sp_ = j.get("screenshot_path")
+        ev = place_shot(d, sp_) if sp_ else ""
+        if ev:
+            got[d] = ev
+        why = "ok" if ev else "no screenshot_path" if not sp_ else "not a valid png (0-byte/missing)"
+        if sp:
+            sp.msg = f"screenshotting {len(seen)}/{len(targets)} · {d} {'✓' if ev else '✗'}"
+        vlog(f"{'✓' if ev else '✗'} {d}: {why}")
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=60 + len(targets) * (S["st"] + S["timeout"] + 2))
-        for line in p.stdout.splitlines():
-            try:
-                j = json.loads(line)
-            except ValueError:
-                continue
-            d = back.get(j.get("input", ""))
-            if d and j.get("screenshot_path") and d not in got:
-                ev = place_shot(d, j["screenshot_path"])
-                if ev:
-                    got[d] = ev
+        run_hx(cmd, 60 + len(targets) * (S["st"] + S["timeout"] + 2), on_json)
     except subprocess.TimeoutExpired:
         err("httpx screenshot pass timed out")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    for d in targets:
+        if d not in seen:
+            vlog(f"✗ {d}: no result from httpx")
     return got
 
 
@@ -657,7 +702,7 @@ class Spinner:
     def _spin(self):
         i = 0
         while not self.stop.wait(0.1):
-            sys.stderr.write(f"\r  {c('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[i % 10], 'yellow')} {c(self.msg, 'dim')}")
+            sys.stderr.write(f"\r  {c('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[i % 10], 'yellow')} {c(self.msg, 'dim')}\x1b[K")
             sys.stderr.flush()
             i += 1
 
@@ -676,25 +721,28 @@ def verify_domains(doms, quiet=False):
         return {}
     hx, ver = find_httpx()
     res, failed = {}, False
-    with Spinner(f"verifying {len(doms)} domain{'s' * (len(doms) > 1)} via "
-                 f"{'httpx' if hx else 'urllib (httpx missing)'}…"):
+    n = len(doms)
+    with Spinner(f"verifying {n} domain{'s' * (n > 1)} via "
+                 f"{'httpx' if hx else 'urllib (httpx missing)'}…") as sp:
         if hx:
             with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
                 f.write("\n".join(doms) + "\n")
+
+            def on_json(d):
+                k = clean(d.get("input", ""))
+                if k in doms and k not in res:
+                    res[k] = parse_hx(d)
+                    st = res[k]["live status"]
+                    sp.msg = f"verifying {len(res)}/{n} · {k} {st}"
+                    vlog(f"{k}: {st} · chain {d.get('chain_status_codes') or d.get('status_code')}"
+                         f" · {d.get('final_url') or d.get('url', '')} · ip {d.get('host_ip', '')}"
+                         f" · cname {','.join(d.get('cname') or []) or '-'}"
+                         f" · {','.join(d.get('tech') or []) or d.get('webserver', '')}"
+                         f" · title {(d.get('title') or '').strip()!r}")
             try:
-                p = subprocess.run(httpx_cmd(hx, f.name), capture_output=True, text=True,
-                                   stdin=subprocess.DEVNULL,
-                                   timeout=60 + len(doms) * (S["timeout"] + 2))
-                for line in p.stdout.splitlines():
-                    try:
-                        d = json.loads(line)
-                    except ValueError:
-                        continue
-                    k = clean(d.get("input", ""))
-                    if k in doms and k not in res:
-                        res[k] = parse_hx(d)
-                if p.returncode and not res:
-                    err(f"httpx exit {p.returncode}: {p.stderr.strip()[-200:]}")
+                rc, stderr = run_hx(httpx_cmd(hx, f.name), 60 + n * (S["timeout"] + 2), on_json)
+                if rc and not res:
+                    err(f"httpx exit {rc}: {stderr.strip()[-200:]}")
                     failed = True
             except subprocess.TimeoutExpired:
                 err("httpx timed out — statuses left unchanged")
@@ -702,19 +750,24 @@ def verify_domains(doms, quiet=False):
             finally:
                 os.unlink(f.name)
         else:
-            for d in doms:
+            for i, d in enumerate(doms, 1):
+                sp.msg = f"checking {i}/{n} · {d} (urllib)"
                 res[d] = urllib_check(d)
+                vlog(f"{d}: {res[d]['live status']} (urllib)")
     if hx and S["ss"] and not failed:
         targets = {d: v["_url"] or d for d, v in res.items() if v["live status"].startswith("up")}
         if targets:
-            with Spinner(f"screenshotting {len(targets)}…"):
-                for d, ev in shoot(hx, targets).items():
+            with Spinner(f"screenshotting {len(targets)} (0/{len(targets)} done)…") as sp:
+                for d, ev in shoot(hx, targets, sp).items():
                     res[d]["evidence link"] = ev
     for v in res.values():
         v.pop("_url", None)
     if failed:
         return res
     miss = "filtered" if (hx and (S["mc"] or S["ms"])) else "down"
+    for d in doms:
+        if d not in res:
+            vlog(f"{d}: no httpx result -> {miss}")
     dw = min(max(len(d) for d in doms), 40)
     with LOCK:
         rows = load()
@@ -1393,6 +1446,31 @@ def deps_box():
     return box("dependency check", lines)
 
 
+CLEAR = {"tracker": lambda: [TRACKER, LINKS_MD, LINKS_TXT, SUBMISSION], "cands": lambda: [CANDS],
+         "state": lambda: [STATE], "shots": lambda: [SHOTS, *DATA.glob(".tmp-*")]}
+
+
+def cmd_clear(args):
+    what = [a for a in args if not a.startswith("-")] or ["all"]
+    bad = [w for w in what if w != "all" and w not in CLEAR]
+    if bad:
+        return err(f"clear: unknown '{bad[0]}'. one of: all, {', '.join(CLEAR)}")
+    keys = list(CLEAR) if "all" in what else what
+    paths = [p for k in keys for p in CLEAR[k]() if p.exists()]
+    if not paths:
+        return out(c("  nothing to clear", "dim"))
+    for p in paths:
+        fs = [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
+        size = sum(f.stat().st_size for f in fs)
+        out(f"  {c('✗', 'red')} {p.relative_to(ROOT)}  {c(f'{len(fs)} file(s), {size / 1024:.0f} KB', 'dim')}")
+    if not confirm("delete these? no undo", args):
+        return out(c("  cancelled", "dim"))
+    with LOCK:
+        for p in paths:
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+    out(f"  {c('✓', 'green')} cleared {', '.join(keys)}")
+
+
 def cmd_deps(args):
     out(deps_box())
 
@@ -1455,6 +1533,7 @@ HELP = """  {adding}
     set proxy <url>       route httpx through proxy
     set min-score N       CT hit threshold
     set kw a,b            add strong keywords this session only (kw-weak for weak)
+    set verbose on        verify detail: httpx command, per-domain chain/url/ip, stderr
 
   {config}
     config                show settings + where each came from (default/toml/flag/set)
@@ -1468,6 +1547,7 @@ HELP = """  {adding}
     kw test <domain…>     score + which patterns hit
     kw save · kw reset    write / restore config/keywords.txt + regex.txt
 
+  clear [all|tracker|cands|state|shots] [-y]   delete local data (asks first)
   deps · about · guide · help [cmd] · q"""
 
 HELP_CMD = {
@@ -1484,13 +1564,14 @@ HELP_CMD = {
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
     "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
     "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.",
+    "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + links.md/txt + submission.txt · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
 }
 
 SETTABLE = {"ss": "bool", "st": "int", "mc": "str", "ms": "str", "proxy": "str", "rl": "int", "timeout": "int",
             "min-score": "int", "kw": "list", "kw-weak": "list", "submission": "str",
-            "httpx-args": "str", "interval": "int", "all": "bool"}
+            "httpx-args": "str", "interval": "int", "all": "bool", "verbose": "bool"}
 
 
 class Shell:
@@ -1618,6 +1699,11 @@ class Shell:
         v = S[sk]
         out(f"  {c('✓', 'green')} {key} = {','.join(v) if isinstance(v, list) else v}")
 
+    def do_clear(self, args):
+        if self.ct_running():
+            return err("ct is running — ct stop first, or it writes state/candidates right back")
+        cmd_clear(args)
+
     def do_help(self, args):
         if args and args[0] in HELP_CMD:
             head, _, rest = HELP_CMD[args[0]].partition("\n")
@@ -1627,7 +1713,7 @@ class Shell:
 
     def table(self):
         t = {k: v[0] for k, v in COMMANDS.items() if k not in ("ct", "run")}
-        t.update(ct=self.do_ct, set=self.do_set, help=self.do_help,
+        t.update(ct=self.do_ct, set=self.do_set, clear=self.do_clear, help=self.do_help,
                  guide=lambda a: self.guide(), deps=cmd_deps, about=cmd_about,
                  status=lambda a: self.status_line())
         return t
@@ -1650,6 +1736,8 @@ class Shell:
                 ["strong", "weak", "noise"] if words[1] == "add" else list(KINDS) if words[1] == "re" else [])
         elif words[0] == "set" and (len(words) == 1 or (len(words) == 2 and not line.endswith(" "))):
             opts = list(SETTABLE)
+        elif words[0] == "clear":
+            opts = ["all", *CLEAR, "-y"]
         elif words[0] in ("ls", "recheck"):
             opts = ["up", "down", "filtered", "pending", "new", "unsubmitted", "submitted"]
         elif words[0] in ("show", "mark", "unmark"):
@@ -1754,6 +1842,7 @@ COMMANDS = {
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
     "md": (cmd_md, "rebuild links.md / links.txt / submission.txt [up|all|unsubmitted]"),
+    "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots] [-y]"),
     "deps": (cmd_deps, "dependency check"),
     "config": (cmd_config, "config/config.toml [show|check|save|reset]"),
     "kw": (cmd_kw, "keywords + regex [show|add|rm|re|test|save|reset]"),
@@ -1767,6 +1856,7 @@ def build_parser():
     ap.add_argument("cmd", nargs="?", help=", ".join(COMMANDS))
     ap.add_argument("args", nargs="*")
     ap.add_argument("--no-color", action="store_true")
+    ap.add_argument("-v", "--verbose", action="store_true", help="verify: httpx command, per-domain detail, stderr")
     ap.add_argument("-q", "--quiet", action="store_true", help="interactive: skip banner/guide")
     g = ap.add_argument_group("httpx")
     g.add_argument("--httpx", help="path to projectdiscovery httpx")

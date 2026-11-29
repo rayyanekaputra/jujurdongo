@@ -28,6 +28,7 @@ it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptogra
 ./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re] [-y]
 ./jujurdongo.py kw [...]             show | add | rm | re | test | save | reset
 ./jujurdongo.py deps | about
+./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   delete local data (config/ kept)
 ```
 
 in the shell you can also paste domains straight in, use `ct start` / `ct stop` / `ct status` to run ct in the background, and use `set <key> <value>` for session settings. tab completion works.
@@ -80,6 +81,7 @@ later ones win: built-in defaults, then `config.toml`, then cli flags, then `set
 
 - it has to be projectdiscovery's httpx, checked with `-version`. the python `httpx` cli gets rejected. if httpx is missing it falls back to a basic urllib check.
 - it always runs with `stdin=DEVNULL`, otherwise httpx hangs waiting on stdin.
+- output is streamed (`Popen`), so the spinner shows `n/N` and the last finished domain. `-v` / `set verbose on` prints the httpx command, per-domain detail, stderr and why a screenshot was skipped.
 - statuses: `up <code>`, `up <code> → <host>` (redirects to another host), `down`, `filtered` (no result while `mc`/`ms` is set), `pending`.
 - if httpx fails or times out, statuses are left as they were.
 - screenshots (`ss`) are opt-in and run as a second httpx pass on the final urls of live domains. that pass runs without `-fr`, since with it every png comes out 0 bytes. it uses `-esb` and `-t 5`, because at the default 50 threads chrome produces almost nothing. only real pngs get kept.
