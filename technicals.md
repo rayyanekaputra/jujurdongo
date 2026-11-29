@@ -84,6 +84,59 @@ below is real output from `mon.sycamore.ct.letsencrypt.org/2027h1/`, taken on 20
 code lives in `jujurdongo.py`: `pick_log`, `tree_size`, `tile_path`, `fetch_tile`, `parse_tile`,
 `cert_names`, `CT.handle_tile`, `CT.run`.
 
+### the big picture
+
+```
+ ┌─────────────────────────────┐
+ │ CAs: let's encrypt, google, │   a judol site asks for a free https cert
+ │ sectigo, …                  │
+ └──────────────┬──────────────┘
+                │ POST the cert (must be logged, or browsers reject it)
+                ▼
+ ┌──────────────────────────────────────────────┐
+ │ log.sycamore.ct.letsencrypt.org/2027h1/      │   write side (submission_url)
+ │ next entry number, signed receipt (sct)      │   only CAs talk to this
+ └──────────────┬───────────────────────────────┘
+                │ appends the entry
+                ▼
+ ┌──────────────────────────────────────────────┐
+ │ the log itself: checkpoint + tiles           │   one dataset, ~1.5b entries
+ └──────────────┬───────────────────────────────┘
+                │ served as plain static files
+                ▼
+ ┌──────────────────────────────────────────────┐
+ │ mon.sycamore.ct.letsencrypt.org/2027h1/      │   read side (monitoring_url)
+ │ checkpoint · tile/data/… · issuer/…          │   everyone reads here, incl. us
+ └──────────────┬───────────────────────────────┘
+                │
+                │        ┌───────────────────────────────────────────────┐
+                │        │ www.gstatic.com/ct/log_list/v3/               │
+                │        │ all_logs_list.json (chrome's list of logs)    │
+                │        └──────────────────────┬────────────────────────┘
+                │                               │ read once at ct start: pick_log()
+                │                               │ let's encrypt + usable + covers now+75d
+                │                               │ → its monitoring_url
+                │                               │ (skipped if `mon` is set in config)
+                ▼                               ▼
+ ┌────────────────────────────────────────────────────────────────────────────┐
+ │ jujurdongo ct                                                              │
+ │                                                                            │
+ │  1. GET checkpoint ────────────► size (line 2)                             │
+ │  2. pos from data/state.json (or size − backfill tiles)                    │
+ │  3. while pos < size:                                                      │
+ │       GET tile/data/<tile_path(pos//256)>[.p/<width>]                      │
+ │       parse_tile ─► (timestamp, cert der) × 256                            │
+ │       cert_names ─► san + cn hostnames                                     │
+ │       seen set ───► skip names already seen this session                   │
+ │       score ──────► keywords + regex                                       │
+ │       ≥ min_score and new ─► append data/candidates.csv                    │
+ │       save pos ───► data/state.json                                        │
+ │  4. sleep `interval`, back to 1                                            │
+ └────────────────────────────────────┬───────────────────────────────────────┘
+                                      ▼
+                      pending → verify (httpx) → data/tracker.csv
+```
+
 ### 1. why ct logs exist
 
 every browser-trusted tls certificate has to be published in public, append-only **certificate transparency
