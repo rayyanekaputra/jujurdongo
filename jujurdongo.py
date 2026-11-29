@@ -1336,7 +1336,7 @@ def _run(cmd):
 
 
 def deps_check():
-    """-> [(level, name, detail, hint)]  level: ok | warn | fail"""
+    """-> [(level, name, detail, hint)]  level: ok | warn | fail | opt"""
     res = []
     v = sys.version_info
     res.append(("ok" if v >= (3, 10) else "fail", "python", sys.version.split()[0],
@@ -1362,6 +1362,11 @@ def deps_check():
         res.append(("ok", "httpx", f"projectdiscovery {info} · {hx.replace(str(Path.home()), '~')}", ""))
     else:
         res.append(("fail", "httpx", "unavailable → verify uses urllib", info))
+    try:
+        import pytest
+        res.append(("ok", "pytest", f"{pytest.__version__} (dev)", ""))
+    except ImportError:
+        res.append(("opt", "pytest", "optional (dev): tests only", "uv pip install -r requirements-dev.txt"))
     return res
 
 
@@ -1378,11 +1383,12 @@ def box(title, lines):
 
 
 def deps_box():
-    sym = {"ok": c("✓", "green"), "warn": c("⚠", "yellow"), "fail": c("✗", "red")}
+    sym = {"ok": c("✓", "green"), "warn": c("⚠", "yellow"), "fail": c("✗", "red"), "opt": c("·", "gray")}
     lines = []
     for lvl, name, detail, hint in deps_check():
-        lines.append(f"{sym[lvl]} {name.ljust(13)} {detail if lvl == 'ok' else c(detail, 'yellow' if lvl == 'warn' else 'red')}")
-        if hint and lvl != "ok":
+        col = {"warn": "yellow", "fail": "red", "opt": "gray"}.get(lvl)
+        lines.append(f"{sym[lvl]} {name.ljust(13)} {c(detail, col) if col else detail}")
+        if hint and lvl not in ("ok", "opt"):
             lines.append(" " * 16 + c("→ " + hint, "dim"))
     return box("dependency check", lines)
 

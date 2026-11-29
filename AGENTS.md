@@ -15,7 +15,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 
 ## How the user works
 - Quick drafts and iteration. Make minimal changes. Don't refactor just for its own sake.
-- **Don't add dependencies without asking.** The current deps are the stdlib, `cryptography`, and the external `httpx` binary.
+- **Don't add dependencies without asking.** The current runtime deps are the stdlib, `cryptography`, and the external `httpx` binary. `pytest` is the one approved **dev-only** dep (tests only; the tool never imports it).
 - For bigger changes, plan first and wait for an explicit "go" before implementing.
 - Commit one commit per logical phase, on local `main`. Don't push unless asked.
 
@@ -34,6 +34,9 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `links.md` | generated readable table. Never edit by hand |
 | `links.txt` | the same table as plain text, space-aligned |
 | `submission.txt` | hostnames only (domains + subdomains, no paths/queries), one per line |
+| `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
+| `pytest.ini` | `testpaths = tests`, `pythonpath = .` |
+| `requirements.txt` / `requirements-dev.txt` | `cryptography` / + `pytest` |
 | `ct_poc.py`, `judol.py` | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
 
 All of `data/`, plus `links.md`, `links.txt` and `submission.txt`, is **gitignored**: it's local data and generated output, never committed.
@@ -43,7 +46,8 @@ cert date, tracking ids, live status, evidence link, archive link, found at (WIB
 `asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty (future enrich/pivot stages).
 
 ## Running
-Use the project venv. System python has no `cryptography`.
+Use the project venv. System python has no `cryptography`. The venv was made by `uv` and has **no pip**:
+install with `uv pip install --python .venv/bin/python -r requirements-dev.txt`.
 ```
 source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py                       # interactive (banner, deps box, quick guide, yellow prompt)
@@ -78,7 +82,15 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - `out()` routes output through `Shell.emit`, which redraws the prompt so background `[ct] +` lines don't mangle typed input.
   - Prompt colors are wrapped in `\001`/`\002` for readline.
   - Colors turn off when output isn't a terminal, with `NO_COLOR`, or with `--no-color`.
-- Testing: run a copy in the scratchpad so it doesn't pollute the repo's `data/`. Interactive mode can be driven with `script -qec "... jujurdongo.py" /dev/null`.
+
+## Testing
+- Run `.venv/bin/python -m pytest` (about 0.3s). **Run it before every commit**, and add or adjust a test with each change or fix. You shouldn't need to launch the app to check your work.
+- Isolation: the autouse `iso` fixture in `tests/conftest.py` points `ROOT`, `DATA`, `TRACKER`, `CANDS`, `STATE`, `SHOTS`, `LINKS_*`, `SUBMISSION`, `CONF`, `CONF_TOML` at `tmp_path` and resets `S`/`SRC`/`KW`/`RX`/caches. A new module-level path global must be added to `PATHS` there, or tests will write into the real repo.
+- No network, no httpx, no Chrome: httpx is faked by monkeypatching `subprocess.run` (`hx` fixture in `test_verify.py`, which also asserts `stdin=DEVNULL`). CT tiles are built in-test from self-signed certs (`test_ct.py`). The `no_httpx` fixture stubs the urllib fallback.
+- Helpers: `conftest.row(domain, live_status=..., found_at_wib=...)` builds a tracker row (underscores → spaces; it asserts the column exists).
+- Found a real bug while writing a test? Don't fix it in the same pass: mark the test `@pytest.mark.xfail(reason="BUG: ...", strict=True)` and report it. Open ones: `test_shell.py::test_python_minimum_matches_tomllib`.
+- Known false positives are pinned as current behaviour in `test_scoring.py` (`hototools.jp`, `slot-manager.com`). If noise tuning fixes them, update those cases.
+- Still manual (rare): real httpx/Chrome screenshots, live CT logs, readline redraw. Use a scratchpad copy and `script -qec "... jujurdongo.py" /dev/null` for interactive mode.
 
 ## Not done yet (rough priority)
 1. Enrich: ASN, NS, registrar, tracking IDs (GA/GTM/FB pixel)
