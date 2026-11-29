@@ -1,0 +1,151 @@
+import json
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+import jujurdongo as j
+from conftest import row
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+
+
+@pytest.fixture
+def hx(iso, monkeypatch):
+    """fake httpx: set .main / .shots to lists of json dicts, .rc / .raise_ for failures"""
+    st = SimpleNamespace(main=[], shots=[], rc=0, raise_=None, calls=[])
+    monkeypatch.setattr(j, "find_httpx", lambda: ("/fake/httpx", "v1"))
+
+    def run(cmd, **kw):
+        st.calls.append(cmd)
+        assert kw.get("stdin") is subprocess.DEVNULL          # else httpx hangs
+        if st.raise_:
+            raise st.raise_
+        lines = st.shots if "-ss" in cmd else st.main
+        return SimpleNamespace(stdout="\n".join(map(json.dumps, lines)) + "\nnot json\n",
+                               stderr="boom", returncode=st.rc)
+    monkeypatch.setattr(j.subprocess, "run", run)
+    return st
+
+
+def track(*doms):
+    j.save({d: row(d) for d in doms})
+
+
+def test_up_with_judi_title(hx):
+    track("a.com")
+    hx.main = [{"input": "a.com", "status_code": 200, "final_url": "https://a.com/", "host_ip": "1.2.3.4",
+                "title": " Slot Gacor ", "cname": ["x.cdn.net"]}]
+    j.verify_domains(["a.com"], quiet=True)
+    r = j.load()["a.com"]
+    assert (r["live status"], r["ip"], r["cname"], r["title"], r["category"]) == \
+        ("up 200", "1.2.3.4", "x.cdn.net", "Slot Gacor", "judi")
+
+
+def test_category_not_overwritten(hx):
+    j.save({"a.com": row("a.com", category="fraud")})
+    hx.main = [{"input": "a.com", "status_code": 200, "title": "slot"}]
+    j.verify_domains(["a.com"], quiet=True)
+    assert j.load()["a.com"]["category"] == "fraud"
+
+
+def test_redirect_other_host(hx):
+    track("a.com")
+    hx.main = [{"input": "a.com", "chain_status_codes": [301, 200], "final_url": "https://b.com/x"}]
+    j.verify_domains(["a.com"], quiet=True)
+    assert j.load()["a.com"]["live status"] == "up 301 → b.com"
+
+
+def test_redirect_same_host(hx):
+    track("a.com")
+    hx.main = [{"input": "a.com", "chain_status_codes": [301, 200], "final_url": "https://www.a.com/home"}]
+    j.verify_domains(["a.com"], quiet=True)
+    assert j.load()["a.com"]["live status"] == "up 200"
+
+
+def test_no_result_is_down_or_filtered(hx):
+    track("a.com")
+    j.verify_domains(["a.com"], quiet=True)
+    assert j.load()["a.com"]["live status"] == "down"
+    j.S["mc"] = "200"
+    j.verify_domains(["a.com"], quiet=True)
+    assert j.load()["a.com"]["live status"] == "filtered"
+
+
+def test_httpx_failure_leaves_status(hx):
+    track("a.com")
+    hx.rc = 1
+    j.verify_domains(["a.com"], quiet=True)
+    assert j.load()["a.com"]["live status"] == "pending"
+
+
+def test_httpx_timeout_leaves_status(hx):
+    track("a.com")
+    hx.raise_ = subprocess.TimeoutExpired("httpx", 1)
+    j.verify_domains(["a.com"], quiet=True)
+    assert j.load()["a.com"]["live status"] == "pending"
+
+
+def test_empty_fields_dont_erase(hx):
+    j.save({"a.com": row("a.com", ip="9.9.9.9", title="old")})
+    hx.main = [{"input": "a.com", "status_code": 200}]
+    j.verify_domains(["a.com"], quiet=True)
+    r = j.load()["a.com"]
+    assert r["ip"] == "9.9.9.9" and r["title"] == "old" and r["live status"] == "up 200"
+
+
+def test_httpx_cmd_flags():
+    j.S.update(mc="200", ms="slot", proxy="socks5://p:1", httpx_args="-td -H 'X: y'")
+    cmd = j.httpx_cmd("hx", "list.txt")
+    assert "-ss" not in cmd and "-fr" in cmd
+    for a, b in (("-mc", "200"), ("-ms", "slot"), ("-http-proxy", "socks5://p:1"), ("-H", "X: y")):
+        assert cmd[cmd.index(a) + 1] == b
+
+
+def test_screenshot_pass(hx, iso):
+    track("a.com", "b.com")
+    j.S["ss"] = True
+    good, empty = iso / "g.png", iso / "e.png"
+    good.write_bytes(PNG)
+    empty.write_bytes(b"")
+    hx.main = [{"input": "a.com", "status_code": 200, "final_url": "https://a.com/"},
+               {"input": "b.com", "status_code": 200, "final_url": "https://b.com/"}]
+    hx.shots = [{"input": "https://a.com/", "screenshot_path": str(good)},
+                {"input": "https://b.com/", "screenshot_path": str(empty)}]
+    j.verify_domains(["a.com", "b.com"], quiet=True)
+    ss = next(c for c in hx.calls if "-ss" in c)
+    assert "-fr" not in ss and "-esb" in ss and ss[ss.index("-t") + 1] == "5"
+    rs = j.load()
+    assert rs["a.com"]["evidence link"] == "data/screenshots/a.com.png"
+    assert rs["b.com"]["evidence link"] == ""                # 0-byte png dropped
+    assert not list(j.DATA.glob(".tmp-*"))                   # temp dir cleaned
+
+
+def test_screenshot_off_by_default(hx):
+    track("a.com")
+    hx.main = [{"input": "a.com", "status_code": 200}]
+    j.verify_domains(["a.com"], quiet=True)
+    assert not any("-ss" in c for c in hx.calls)
+
+
+def test_valid_png(iso):
+    (iso / "a").write_bytes(PNG)
+    (iso / "b").write_bytes(b"GIF89a")
+    assert j.valid_png(iso / "a") and not j.valid_png(iso / "b") and not j.valid_png(iso / "nope")
+
+
+def test_find_httpx_rejects_python_httpx(iso, monkeypatch):
+    fake = iso / "httpx"
+    fake.write_text("#!/bin/sh\necho 'Usage: httpx [OPTIONS] URL'\n")
+    fake.chmod(0o755)
+    j.S["httpx"] = str(fake)
+    path, why = j.find_httpx()
+    assert path is None and "not projectdiscovery" in why
+
+
+def test_find_httpx_accepts_projectdiscovery(iso):
+    fake = iso / "httpx"
+    fake.write_text("#!/bin/sh\necho 'projectdiscovery.io'\necho 'Current Version: v9.9.9'\n")
+    fake.chmod(0o755)
+    j.S["httpx"] = str(fake)
+    assert j.find_httpx() == (str(fake), "v9.9.9")

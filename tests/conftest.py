@@ -39,5 +39,7 @@ def no_httpx(monkeypatch):
 def row(domain, **kw):
     r = j.new_row(domain)
     for k, v in kw.items():
-        r[k.replace("_", " ")] = v
+        k = "found at (WIB)" if k == "found_at_wib" else k.replace("_", " ")
+        assert k in j.COLS, k
+        r[k] = v
     return r
