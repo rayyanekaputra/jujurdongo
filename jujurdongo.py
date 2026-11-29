@@ -205,6 +205,7 @@ def load_config():
     CHECK.clear()
     if not CONF_TOML.exists():
         CHECK.append(("dflt", "config.toml", "missing → defaults", "config reset"))
+        load_scoring()
         return True
     try:
         t = tomllib.loads(CONF_TOML.read_text())
@@ -232,6 +233,7 @@ def load_config():
             n += 1
     CHECK.append(("ok", "config.toml", f"ok ({n} keys)", ""))
     CHECK.extend(("warn", "config.toml", b, "skipped") for b in bad)
+    load_scoring()
     return True
 
 
@@ -320,21 +322,30 @@ def cmd_config(args):
     elif sub == "save":
         save_toml()
         out(f"  {c('✓', 'green')} saved {CONF_TOML.relative_to(ROOT)}")
+        if KW_SRC[0] == "edited" or RX_SRC[0] == "edited":
+            cmd_kw(["save"])
     elif sub == "reset":
-        what = rest or ["toml"]
-        if any(w not in ("toml",) for w in what):
-            return err("usage: config reset [toml] [-y]")
-        if not confirm("reset config.toml to defaults? (backup → config.toml.bak)", args):
+        what = rest or ["toml", "kw", "re"]
+        if any(w not in ("toml", "kw", "re") for w in what):
+            return err("usage: config reset [toml|kw|re …] [-y]")
+        files = {"toml": (CONF_TOML, lambda: DEFAULT_TOML), "kw": (conf_path(S["keywords"]), kw_text),
+                 "re": (conf_path(S["regex"]), re_text)}
+        names = ", ".join(files[w][0].name for w in what)
+        if not confirm(f"reset {names} to defaults? (backup → *.bak)", args):
             return out(c("  cancelled", "dim"))
-        CONF.mkdir(exist_ok=True)
-        backup(CONF_TOML)
-        atomic_write(CONF_TOML, DEFAULT_TOML)
-        for k in TOML_KEYS.values():
-            S[k], SRC[k] = DEFAULT_S[k], "default"
+        if "toml" in what:
+            for k in TOML_KEYS.values():
+                S[k], SRC[k] = DEFAULT_S[k], "default"
+            files["kw"] = (conf_path(S["keywords"]), kw_text)   # paths may have changed back
+            files["re"] = (conf_path(S["regex"]), re_text)
+        for w in what:
+            p, make = files[w]
+            backup(p)
+            atomic_write(p, make())
+            out(f"  {c('✓', 'green')} reset {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p}")
         load_config()
-        out(f"  {c('✓', 'green')} reset {CONF_TOML.relative_to(ROOT)}")
     else:
-        err("usage: config [show | check | save | reset [toml] [-y]]")
+        err("usage: config [show | check | save | reset [toml|kw|re] [-y]]")
 
 
 # --- domains -----------------------------------------------------------
@@ -481,8 +492,6 @@ def export(rows):
 
 
 # --- httpx verify ------------------------------------------------------
-JUDI_TITLE = re.compile(r"slot|gacor|togel|toto|judi|casino|kasino|poker|maxwin|"
-                        r"taruhan|sbobet|rtp|jackpot|scatter|bandar|bola", re.I)
 _HX = {}
 
 
@@ -715,7 +724,7 @@ def verify_domains(doms, quiet=False):
                 continue
             fields = res.get(d, {"live status": miss})
             r.update({k: v for k, v in fields.items() if v or k == "live status"})
-            if not r["category"] and JUDI_TITLE.search(r["title"]):
+            if not r["category"] and scoring()[3].search(r["title"]):
                 r["category"] = "judi"
             if not quiet:
                 out(result_line(r, dw))
@@ -753,42 +762,192 @@ LOG_LIST = "https://www.gstatic.com/ct/log_list/v3/all_logs_list.json"
 TILE = 256
 CAND_COLS = ["domain", "score", "keywords", "cert_ts_wib", "entry_index", "found_at_wib", "log"]
 
-STRONG_BASE = [r"gacor", r"togel", r"maxwin", r"slot", r"toto", r"judi", r"casino", r"kasino",
-               r"poker", r"sbobet", r"scatter", r"jackpot", r"pragmatic", r"zeus", r"olympus",
-               r"mahjong", r"bandar", r"taruhan", r"(?<![a-z])jp\d", r"(?<![a-z])rtp"]
-WEAK_BASE = [r"(?<!\d)(?:88|77|303)(?!\d)", r"4d", r"win", r"hoki", r"bet(?!a)", r"spin",
-             r"bonus", r"depo", r"cuan"]
-NOISE = re.compile(r"slotted|timeslot|slots?-?booking|cloudflare|amazonaws|azure|google|"
-                   r"microsoft|(?:^|\.)[0-9a-f]{16,}\.", re.I)
+# defaults for config/keywords.txt (weight 3 strong, 1 weak, 0 noise) and config/regex.txt
+DEFAULT_KW = [(3, w) for w in ("gacor togel maxwin slot toto judi casino kasino poker sbobet scatter "
+                               "jackpot pragmatic zeus olympus mahjong bandar taruhan").split()] + \
+    [(1, w) for w in "4d win hoki spin bonus depo cuan".split()] + \
+    [(0, w) for w in "slotted timeslot cloudflare amazonaws azure google microsoft".split()]
+DEFAULT_RE = [("strong", r"(?<![a-z])jp\d"), ("strong", r"(?<![a-z])rtp"),
+              ("weak", r"(?<!\d)(?:88|77|303)(?!\d)"), ("weak", r"bet(?!a)"),
+              ("noise", r"slots?-?booking"), ("noise", r"(?:^|\.)[0-9a-f]{16,}\."),
+              ("title", r"slot|gacor|togel|toto|judi|casino|kasino|poker|maxwin|"
+                        r"taruhan|sbobet|rtp|jackpot|scatter|bandar|bola")]
+KINDS = ("strong", "weak", "noise", "title")
+KW, RX = list(DEFAULT_KW), list(DEFAULT_RE)    # active sets; kw command edits these
+KW_SRC, RX_SRC = ["default"], ["default"]
 _SCORE = {}
+_VER = [0]                                     # bump to invalidate _SCORE
+
+
+def kw_text(kw=None):
+    kw = DEFAULT_KW if kw is None else kw
+    head = ["# <weight> <word>   3 = strong (+3) · 1 = weak (+1) · 0 = noise (score → 0)",
+            "# plain words, matched as substrings, case-insensitive",
+            "# you can override this in the script or reset it too",
+            "#   override: `kw add/rm ...` then `kw save` in interactive mode, or --kw / --kw-weak",
+            "#   reset:    `config reset kw` (old file backed up to config/keywords.txt.bak)"]
+    body = []
+    for wt in (3, 1, 0):
+        grp = [f"{wt} {w}" for x, w in kw if x == wt]
+        if grp:
+            body += [""] + grp
+    return "\n".join(head + body) + "\n"
+
+
+def re_text(rx=None):
+    rx = DEFAULT_RE if rx is None else rx
+    head = ["# <kind> <pattern>   kind: strong | weak | noise | title",
+            "# raw Python regex, case-insensitive. title = page title → category \"judi\"",
+            "# you can override this in the script or reset it too",
+            "#   override: `kw re <kind> <pattern>` then `kw save` in interactive mode",
+            "#   reset:    `config reset re` (old file backed up to config/regex.txt.bak)"]
+    body = []
+    for k in KINDS:
+        grp = [f"{k.ljust(6)} {p}" for x, p in rx if x == k]
+        if grp:
+            body += [""] + grp
+    return "\n".join(head + body) + "\n"
+
+
+def load_scoring():
+    """config/keywords.txt + regex.txt -> KW, RX. a file present replaces its defaults."""
+    for name, path, parse, dflt, dst, src in (
+            ("keywords.txt", conf_path(S["keywords"]), parse_kw, DEFAULT_KW, KW, KW_SRC),
+            ("regex.txt", conf_path(S["regex"]), parse_re, DEFAULT_RE, RX, RX_SRC)):
+        label = path.name if path.parent == CONF else str(path)
+        if not path.exists():
+            dst[:] = dflt
+            src[0] = "default"
+            CHECK.append(("dflt" if path.name == name and path.parent == CONF else "warn", label,
+                          "missing → defaults", f"config reset {name[:2] if name[0] == 'k' else 're'}"))
+            continue
+        items, bad = parse(path.read_text())
+        dst[:], src[0] = items, "file"
+        CHECK.append(("ok", label, f"ok ({len(items)} {'words' if name[0] == 'k' else 'patterns'})", ""))
+        CHECK.extend(("warn", label, b, "skipped") for b in bad)
+    _VER[0] += 1
+
+
+def parse_kw(text):
+    items, bad = [], []
+    for n, line in enumerate(text.splitlines(), 1):
+        parts = line.split("#")[0].split()
+        if not parts:
+            continue
+        if len(parts) == 2 and parts[0] in ("0", "1", "3"):
+            items.append((int(parts[0]), parts[1].lower()))
+        elif len(parts) == 1:
+            items.append((3, parts[0].lower()))
+        else:
+            bad.append(f"line {n}: want '<0|1|3> <word>'")
+    return items, bad
+
+
+def parse_re(text):
+    items, bad = [], []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2 or parts[0] not in KINDS:
+            bad.append(f"line {n}: want '<{'|'.join(KINDS)}> <pattern>'")
+            continue
+        try:
+            re.compile(parts[1].strip())
+        except re.error as e:
+            bad.append(f"line {n}: bad regex ({e})")
+            continue
+        items.append((parts[0], parts[1].strip()))
+    return items, bad
+
+
+def _alt(pats):
+    return re.compile("|".join(f"(?:{p})" for p in pats), re.I) if pats else re.compile(r"(?!)")
 
 
 def scoring():
-    """(strong_re, weak_re) built from defaults + --kw / --kw-weak / --kw-file"""
-    key = (tuple(S["kw"]), tuple(S["kw_weak"]), S["kw_file"])
+    """(strong_re, weak_re, noise_re, title_re) from KW + RX + --kw / --kw-weak / --kw-file"""
+    key = (_VER[0], tuple(S["kw"]), tuple(S["kw_weak"]), S["kw_file"])
     if key not in _SCORE:
-        strong, weak = STRONG_BASE + [re.escape(k) for k in S["kw"]], \
-            WEAK_BASE + [re.escape(k) for k in S["kw_weak"]]
+        g = {k: [] for k in KINDS}
+        for wt, w in KW:
+            g[{3: "strong", 1: "weak", 0: "noise"}[wt]].append(re.escape(w))
+        for k, p in RX:
+            g[k].append(p)
+        g["strong"] += [re.escape(k) for k in S["kw"]]
+        g["weak"] += [re.escape(k) for k in S["kw_weak"]]
         if S["kw_file"]:
-            for line in Path(S["kw_file"]).read_text().splitlines():
-                parts = line.split("#")[0].split()
-                if len(parts) == 2 and parts[0].isdigit():
-                    (strong if int(parts[0]) >= 3 else weak).append(re.escape(parts[1]))
-                elif len(parts) == 1:
-                    strong.append(re.escape(parts[0]))
+            for wt, w in parse_kw(Path(S["kw_file"]).read_text())[0]:
+                g["strong" if wt >= 3 else "weak" if wt else "noise"].append(re.escape(w))
         _SCORE.clear()
-        _SCORE[key] = (re.compile("|".join(strong), re.I), re.compile("|".join(weak), re.I))
+        _SCORE[key] = tuple(_alt(g[k]) for k in KINDS)
     return _SCORE[key]
 
 
 def score(domain):
-    if NOISE.search(domain):
+    strong, weak, noise, _ = scoring()
+    if noise.search(domain):
         return 0, []
-    strong, weak = scoring()
     hits = [m.group(0).lower() for m in strong.finditer(domain)]
     s = 3 * len(hits)
     w = [m.group(0).lower() for m in weak.finditer(domain)]
     return s + len(w), hits + w
+
+
+def cmd_kw(args):
+    sub, rest = (args[0], args[1:]) if args else ("show", [])
+    wmap = {"strong": 3, "weak": 1, "noise": 0}
+    if sub == "show":
+        name = {3: "strong", 1: "weak", 0: "noise"}
+        import textwrap
+        tw = max(30, shutil.get_terminal_size((100, 20)).columns - 16)
+        lines = []
+        for wt in (3, 1, 0):
+            wrapped = textwrap.wrap(", ".join(w for x, w in KW if x == wt), tw) or [c("—", "gray")]
+            lines += [f"{c((name[wt] if i == 0 else '').ljust(6), 'dim')} {l}" for i, l in enumerate(wrapped)]
+        lines += [f"{c(('re ' + k).ljust(6), 'dim')} {p}" for k, p in RX]
+        lines.append(c(f"keywords: {KW_SRC[0]} · regex: {RX_SRC[0]}"
+                       + (" · unsaved changes" if KW_SRC[0] == "edited" or RX_SRC[0] == "edited" else ""), "gray"))
+        out(box("keywords + regex", lines))
+    elif sub == "add" and len(rest) >= 2 and rest[0] in wmap:
+        words = [w.lower() for x in rest[1:] for w in x.split(",") if w]
+        KW[:] = [(wt, w) for wt, w in KW if w not in words] + [(wmap[rest[0]], w) for w in words]
+        KW_SRC[0], _VER[0] = "edited", _VER[0] + 1
+        out(f"  {c('✓', 'green')} {rest[0]} += {', '.join(words)}  {c('(kw save to keep)', 'dim')}")
+    elif sub == "rm" and rest:
+        words = {w.lower() for x in rest for w in x.split(",") if w}
+        nk, nr = len(KW), len(RX)
+        KW[:] = [(wt, w) for wt, w in KW if w not in words]
+        RX[:] = [(k, p) for k, p in RX if p not in words]
+        if (nk, nr) == (len(KW), len(RX)):
+            return err("nothing matched")
+        KW_SRC[0] = "edited" if nk != len(KW) else KW_SRC[0]
+        RX_SRC[0] = "edited" if nr != len(RX) else RX_SRC[0]
+        _VER[0] += 1
+        out(f"  {c('✓', 'green')} removed {nk - len(KW) + nr - len(RX)}  {c('(kw save to keep)', 'dim')}")
+    elif sub == "re" and len(rest) >= 2 and rest[0] in KINDS:
+        pat = " ".join(rest[1:])
+        try:
+            re.compile(pat)
+        except re.error as e:
+            return err(f"bad regex: {e}")
+        RX.append((rest[0], pat))
+        RX_SRC[0], _VER[0] = "edited", _VER[0] + 1
+        out(f"  {c('✓', 'green')} re {rest[0]} += {pat}  {c('(kw save to keep)', 'dim')}")
+    elif sub == "test" and rest:
+        for d in split_domains(" ".join(rest)) or rest:
+            sc, hits = score(d)
+            col = "green" if sc >= S["min_score"] else "gray"
+            out(f"  {c(str(sc).rjust(2), col)}  {d.ljust(40)} {c(','.join(hits) or '—', 'bold')}")
+    elif sub == "save":
+        atomic_write(conf_path(S["keywords"]), kw_text(KW))
+        atomic_write(conf_path(S["regex"]), re_text(RX))
+        KW_SRC[0] = RX_SRC[0] = "file"
+        out(f"  {c('✓', 'green')} saved {S['keywords']} + {S['regex']} in config/")
+    elif sub == "reset":
+        cmd_config(["reset", "kw", "re"] + rest)
+    else:
+        err("usage: kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset]")
 
 
 def http_get(url, timeout=30):
@@ -1289,13 +1448,19 @@ HELP = """  {adding}
     set ms "slot|gacor"   match body string
     set proxy <url>       route httpx through proxy
     set min-score N       CT hit threshold
-    set kw a,b            add strong keywords (kw-weak for weak)
+    set kw a,b            add strong keywords this session only (kw-weak for weak)
 
   {config}
     config                show settings + where each came from (default/toml/flag/set)
     config check          re-run the config check
     config save           write current settings to config/config.toml
-    config reset          restore defaults (backup → config/*.bak)
+    config reset [toml|kw|re]   restore defaults (backup → config/*.bak)
+    kw                    show keywords + regex
+    kw add strong a,b     add words (weak | noise too)
+    kw rm a b             remove words / patterns
+    kw re weak <regex>    add a regex (strong | weak | noise | title)
+    kw test <domain…>     score + which patterns hit
+    kw save · kw reset    write / restore config/keywords.txt + regex.txt
 
   deps · about · guide · help [cmd] · q"""
 
@@ -1311,7 +1476,8 @@ HELP_CMD = {
     "unmark": "unmark <domain> [...]",
     "md": "md [up|all|unsubmitted]\n  rebuild links.md, links.txt, submission.txt. mode = which rows go to submission.txt",
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
-    "config": "config [show | check | save | reset [toml] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
+    "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
+    "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
 }
@@ -1470,7 +1636,12 @@ class Shell:
         elif words[0] == "ct":
             opts = ["start", "stop", "status"]
         elif words[0] == "config":
-            opts = ["show", "check", "save", "reset"]
+            opts = ["show", "check", "save", "reset"] if len(words) < 2 or (len(words) == 2 and not line.endswith(" ")) \
+                else ["toml", "kw", "re", "-y"]
+        elif words[0] == "kw":
+            opts = ["show", "add", "rm", "re", "test", "save", "reset"] if len(words) < 2 or \
+                (len(words) == 2 and not line.endswith(" ")) else (
+                ["strong", "weak", "noise"] if words[1] == "add" else list(KINDS) if words[1] == "re" else [])
         elif words[0] == "set" and (len(words) == 1 or (len(words) == 2 and not line.endswith(" "))):
             opts = list(SETTABLE)
         elif words[0] in ("ls", "recheck"):
@@ -1497,7 +1668,8 @@ class Shell:
 
     def dispatch(self, line):
         import difflib
-        words = shlex.split(line) if line.count('"') % 2 == 0 else line.split()
+        raw = line.split()[:1] == ["kw"]          # keep regex backslashes intact
+        words = line.split() if raw or line.count('"') % 2 else shlex.split(line)
         if not words:
             return True
         cmd, args = words[0].lower(), words[1:]
@@ -1578,6 +1750,7 @@ COMMANDS = {
     "md": (cmd_md, "rebuild links.md / links.txt / submission.txt [up|all|unsubmitted]"),
     "deps": (cmd_deps, "dependency check"),
     "config": (cmd_config, "config/config.toml [show|check|save|reset]"),
+    "kw": (cmd_kw, "keywords + regex [show|add|rm|re|test|save|reset]"),
     "about": (cmd_about, "about jujurdongo"),
 }
 

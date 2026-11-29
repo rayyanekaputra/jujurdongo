@@ -24,6 +24,8 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 |---|---|
 | `jujurdongo.py` | **the tool**: a single file, all phases |
 | `config/config.toml` | settings (committed). Load order: defaults < toml < CLI flags < `set` |
+| `config/keywords.txt` | plain words `<weight> <word>`: 3 strong, 1 weak, 0 noise |
+| `config/regex.txt` | raw regex `<kind> <pattern>`: strong, weak, noise, title (page title → `judi`) |
 | `data/tracker.csv` | source of truth (see columns below) |
 | `data/candidates.csv` | CT hits, append-only |
 | `data/state.json` | CT log + position (resume) |
@@ -48,7 +50,8 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py run                   # CT + verify every 60s
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [down] | ls [f] | show <d>
 ./jujurdongo.py mark/unmark <d…> | md [up|all|unsubmitted] | deps | about
-./jujurdongo.py config [show|check|save|reset [-y]]
+./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]
+./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset]
 ```
 Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
 --from-tip --min-score --kw --kw-weak --kw-file --all --interval --verify-every`; general `--no-color -q --submission`.
@@ -58,7 +61,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 - **CT:** static-ct tiled logs (c2sp.org/static-ct-api), because crt.sh is down and censys/merklemap are paid. It auto-picks the Let's Encrypt shard covering now+75 days from Chrome's log list. Tiles are 256 entries, and partial tiles are fetched as `.p/<width>`. Fetching is sequential. That kept up during a live test (about 70 hits/min at min-score 3).
 - **Seen set:** names already seen are kept **in memory only** (capped at 2M). `candidates.csv` dedupes hits across restarts. There's no `seen.txt` (it would be about 40M lines/day).
 - **Pending:** a candidate is pending if it's in candidates.csv, has score ≥ min-score, and is **not in tracker.csv**. There's no verified flag, so candidates.csv stays append-only and `ct` + `verify` can run as separate processes.
-- **Scoring:** STRONG keywords are +3, WEAK keywords +1, and a NOISE match makes the score 0. `--kw-file` lines are `<weight> <word>` (weight ≥ 3 makes it strong) or a bare `<word>` (strong). Known noisy matches: `hototools.jp` (toto), `slot-manager.com`, `.rtp.` dev subdomains, `*.chatgpt.site` (sloth).
+- **Scoring:** STRONG keywords are +3, WEAK keywords +1, and a NOISE match makes the score 0. Patterns come from `config/keywords.txt` + `config/regex.txt` (paths set in `[scoring]`); a file that exists **replaces** the built-in `DEFAULT_KW`/`DEFAULT_RE`, a missing one falls back to them. `kw` edits are in memory until `kw save`; `_VER` invalidates the `_SCORE` cache so a running CT thread picks changes up. Changing patterns doesn't rescore existing candidates. In the shell, `kw` lines skip `shlex` so regex backslashes survive. `--kw`/`--kw-weak`/`--kw-file` still add on top for one run. `--kw-file` lines are `<weight> <word>` (weight ≥ 3 makes it strong) or a bare `<word>` (strong). Known noisy matches: `hototools.jp` (toto), `slot-manager.com`, `.rtp.` dev subdomains, `*.chatgpt.site` (sloth).
 - **httpx:** this must be **ProjectDiscovery's** httpx, checked via `-version`. Python's `httpx` CLI is rejected. On this machine it's at `~/.local/share/go/bin/httpx` (v1.12.0).
   - Run it with `stdin=DEVNULL`, or it hangs waiting on a non-terminal stdin.
   - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`.

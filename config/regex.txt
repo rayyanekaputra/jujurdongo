@@ -1,0 +1,16 @@
+# <kind> <pattern>   kind: strong | weak | noise | title
+# raw Python regex, case-insensitive. title = page title → category "judi"
+# you can override this in the script or reset it too
+#   override: `kw re <kind> <pattern>` then `kw save` in interactive mode
+#   reset:    `config reset re` (old file backed up to config/regex.txt.bak)
+
+strong (?<![a-z])jp\d
+strong (?<![a-z])rtp
+
+weak   (?<!\d)(?:88|77|303)(?!\d)
+weak   bet(?!a)
+
+noise  slots?-?booking
+noise  (?:^|\.)[0-9a-f]{16,}\.
+
+title  slot|gacor|togel|toto|judi|casino|kasino|poker|maxwin|taruhan|sbobet|rtp|jackpot|scatter|bandar|bola
