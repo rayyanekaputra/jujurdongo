@@ -1,0 +1,77 @@
+# AGENTS.md — jujurdongo
+
+Context for any agent/session picking this repo up.
+
+## What this is
+Tooling for the **anti-judol hackathon (IMPHNEN)**: 1 point per valid, non-duplicate report of an
+online gambling (judol) / fraud site. **jujurdongo** ("jujur dongo" = bahasa for "don't lie, idiot")
+finds candidate domains in Certificate Transparency logs, verifies them with httpx, and keeps a tracker.
+
+Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) → tracker → links.md / links.txt / submission.txt`
+
+## Hard rules (hackathon)
+- Never register, deposit, log in, or download APKs on target sites.
+- No manual browsing of targets. Verification goes through httpx (and urlscan) only.
+
+## How the user works
+- Quick drafts and iteration. Make minimal changes. Don't refactor just for its own sake.
+- **Don't add dependencies without asking.** The current deps are the stdlib, `cryptography`, and the external `httpx` binary.
+- For bigger changes, plan first and wait for an explicit "go" before implementing.
+- Commit one commit per logical phase, on local `main`. Don't push unless asked.
+
+## Files
+| path | what |
+|---|---|
+| `jujurdongo.py` | **the tool**: a single file, all phases |
+| `data/tracker.csv` | source of truth (see columns below) |
+| `data/candidates.csv` | CT hits, append-only |
+| `data/state.json` | CT log + position (resume). gitignored |
+| `data/screenshots/` | httpx `-ss` output. gitignored |
+| `data/.history` | interactive readline history |
+| `links.md` | generated readable table. Never edit by hand |
+| `links.txt` | the same table as plain text, space-aligned |
+| `submission.txt` | hostnames only (domains + subdomains, no paths/queries), one per line |
+| `ct_poc.py`, `judol.py` | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
+
+Tracker columns (in order): `domain, category, discovery method, seed, ip, asn, nameserver, registrar,
+cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname`.
+`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty (future enrich/pivot stages).
+
+## Running
+Use the project venv. System python has no `cryptography`.
+```
+source .venv/bin/activate.fish        # user's login shell is fish
+./jujurdongo.py                       # interactive (banner, deps box, quick guide, yellow prompt)
+./jujurdongo.py run                   # CT + verify every 60s
+./jujurdongo.py ct | verify | pending | add <d…> | recheck [down] | ls [f] | show <d>
+./jujurdongo.py mark/unmark <d…> | md [up|all|unsubmitted] | deps | about
+```
+Flags: httpx `--ss --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
+--from-tip --min-score --kw --kw-weak --kw-file --all --interval --verify-every`; general `--no-color -q --submission`.
+
+## Design notes / gotchas
+- **CT:** static-ct tiled logs (c2sp.org/static-ct-api), because crt.sh is down and censys/merklemap are paid. It auto-picks the Let's Encrypt shard covering now+75 days from Chrome's log list. Tiles are 256 entries, and partial tiles are fetched as `.p/<width>`. Fetching is sequential. That kept up during a live test (about 70 hits/min at min-score 3).
+- **Seen set:** names already seen are kept **in memory only** (capped at 2M). `candidates.csv` dedupes hits across restarts. There's no `seen.txt` (it would be about 40M lines/day).
+- **Pending:** a candidate is pending if it's in candidates.csv, has score ≥ min-score, and is **not in tracker.csv**. There's no verified flag, so candidates.csv stays append-only and `ct` + `verify` can run as separate processes.
+- **Scoring:** STRONG keywords are +3, WEAK keywords +1, and a NOISE match makes the score 0. `--kw-file` lines are `<weight> <word>` (weight ≥ 3 makes it strong) or a bare `<word>` (strong). Known noisy matches: `hototools.jp` (toto), `slot-manager.com`, `.rtp.` dev subdomains, `*.chatgpt.site` (sloth).
+- **httpx:** this must be **ProjectDiscovery's** httpx, checked via `-version`. Python's `httpx` CLI is rejected. On this machine it's at `~/.local/share/go/bin/httpx` (v1.12.0).
+  - Run it with `stdin=DEVNULL`, or it hangs waiting on a non-terminal stdin.
+  - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`.
+  - `-ss` is always run with `-esb`, otherwise about 3MB of base64 lands in the JSON and the CSV.
+  - Statuses: `up <code>`, `up <code> → <final host>` (redirect to a different host), `down` (no result), `filtered` (no result while `-mc`/`-ms` is set), `pending`.
+  - If httpx fails or times out, statuses are left unchanged.
+  - If httpx is missing, it falls back to a basic urllib check.
+- The category is set to `judi` automatically when the page title matches gambling words. Otherwise it's left blank for a human.
+- All data writes are atomic (temp file + `os.replace`). `LOCK` guards the files when CT runs in a thread.
+- **Interactive mode:**
+  - `out()` routes output through `Shell.emit`, which redraws the prompt so background `[ct] +` lines don't mangle typed input.
+  - Prompt colors are wrapped in `\001`/`\002` for readline.
+  - Colors turn off when output isn't a terminal, with `NO_COLOR`, or with `--no-color`.
+- Testing: run a copy in the scratchpad so it doesn't pollute the repo's `data/`. Interactive mode can be driven with `script -qec "... jujurdongo.py" /dev/null`.
+
+## Not done yet (rough priority)
+1. Enrich: ASN, NS, registrar, tracking IDs (GA/GTM/FB pixel)
+2. Pivot: reverse IP, shared NS/tracking IDs → `cluster id`
+3. Archive links (e.g. web.archive.org save) and urlscan evidence
+4. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
+5. Export in the user's tracker submission format
