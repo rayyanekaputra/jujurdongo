@@ -1,0 +1,38 @@
+strong [a-z]+(88|77|777|303|4d|138|365)\b
+strong (slot|togel|gacor)[-.]?[0-9]{2,}
+strong (g[a4]c[o0]r)
+strong sl[o0]t
+strong t[o0]g[e3]l
+strong rtp[-.]?live
+strong pola[-.]?gacor
+strong (bocoran|prediksi|paito)[-.]?(togel|angka|jitu)
+strong (mahjong|zeus|olympus)[-.]?(slot|gacor)
+strong (pgsoft|pragmatic|cq9|habanero)[-.]?(88|77|777|online)
+strong (scatter|jackpot|maxwin)[-.]?[0-9]*
+strong (livecasino|casinoonline|slotgacor)
+strong (bandar|agen)[-.]?(togel|slot|judi)
+strong (spadegaming|joker|fachai)[-.]?(slot|gaming)
+weak (link|alt|alternatif)[-.]?\w+\d+
+weak [a-z]{2,}[0-9]{3,}[a-z]*
+weak [0-9]{4,}[a-z]{2,}
+weak [a-z]+(88|77|777|303|4d|138|365)[-.]?[a-z]*
+weak (login|daftar|register)[-.]?(slot|togel|gacor)
+weak (deposit|withdraw|bonus)[-.]?(dana|ovo|pulsa)
+weak (vip|member|resmi)[-.]?(slot|togel|bet)
+noise ^(dev|staging|test|qa)[-.]rtp[.-]
+noise ^rtp[-.](dev|staging|test|qa)[.-]
+noise .*\.chatgpt\.site$
+noise (^|[.-])hototools([.-]|$)
+noise (^|[.-])photo(graphy|booth)?([.-]|$)
+noise (^|[.-])time[-.]?slot(s)?([.-]|$)
+noise (^|[.-])slot[-.]?machine([.-]|$)
+title situs.*slot
+title slot.*gacor
+title slot gacor hari ini
+title link alternatif.*(slot|togel)
+title daftar.*(slot|togel|judi)
+title togel online
+title deposit.*(pulsa|dana|ovo)
+title bandar.*(togel|slot)
+title judi online
+title rtp.*live
