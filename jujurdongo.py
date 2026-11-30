@@ -413,7 +413,6 @@ def save(rows):
     for r in rows.values():
         w.writerow(r)
     atomic_write(TRACKER, buf.getvalue())
-    export(rows)
 
 
 def new_row(domain, method="manual", **kw):
@@ -480,9 +479,11 @@ def submission_rows(rows, mode=None):
     return sorted({r["domain"] for r in rs})
 
 
-def export(rows):
+def export(rows, label=""):
+    """write links.md / links.txt / submission.txt from the given (already filtered) rows"""
     rs = ordered(rows)
-    stamp = f"generated {now_wib()} WIB from data/tracker.csv — don't edit by hand, run `jujurdongo.py md`"
+    stamp = f"generated {now_wib()} WIB from data/tracker.csv" + (f" · filter: {label}" if label else "") + \
+        " — don't edit by hand, run `jujurdongo.py export`"
     # links.md
     md = [f"# judol links\n", f"_{stamp}_\n", f"**{summary(rows)}**\n",
           "| " + " | ".join(k for k, _ in VIEW) + " |",
@@ -500,6 +501,106 @@ def export(rows):
     # submission.txt (hostnames only)
     subs = submission_rows(rows)
     atomic_write(SUBMISSION, "\n".join(subs) + ("\n" if subs else ""))
+    return subs
+
+
+# --- export query: `only up AND judi`, `cat=judi OR mc=200` -----------
+KEYWORDS = ("all", "up", "down", "filtered", "pending", "new", "submitted", "unsubmitted")
+KEY_ALIAS = {"mc": "mc", "code": "mc", "cat": "category", "status": "live status",
+             "found": "found at (WIB)", "found_at": "found at (WIB)"}
+EXPORT_FORMAT = "export [only <word>] [key=value] [AND|OR …]"
+EXPORT_TIP = "export only up · export only judi · export cat=judi AND mc=200 · help export"
+
+
+def query_keys():
+    return ["mc", "cat"] + [k.replace(" ", "_") for k in COLS if k != "category"]
+
+
+def key_col(k):
+    k = k.lower()
+    if k in KEY_ALIAS:
+        return KEY_ALIAS[k]
+    col = k.replace("_", " ")
+    if col in COLS:
+        return col
+    raise ValueError(f'unknown key "{k}", try: {" ".join(query_keys())}')
+
+
+def parse_query(args):
+    """-> list of OR-groups, each a list of AND terms. raises ValueError on bad input"""
+    groups, cur, need = [], [], False
+    for t in args:
+        u = t.upper()
+        if t.lower() == "only":
+            continue
+        if u in ("AND", "OR"):
+            if not cur or need:
+                raise ValueError(f'"{u}" needs something before it, e.g. export only up {u} judi')
+            if u == "OR":
+                groups.append(cur)
+                cur = []
+            need = True
+            continue
+        if "=" in t:
+            k, v = t.split("=", 1)
+            col = key_col(k)
+            if not v:
+                raise ValueError(f'"{t}" needs a value, e.g. {k}=judi')
+            cur.append((col, v))
+        else:
+            cur.append((None, t))
+        need = False
+    if need:
+        raise ValueError(f'"{args[-1].upper()}" needs something after it, e.g. export only up AND judi')
+    if cur:
+        groups.append(cur)
+    return groups
+
+
+def term_matches(r, term):
+    col, v = term
+    if col is None:
+        if v.lower() in KEYWORDS:
+            return match_filter(r, v.lower())
+        return r["category"].lower() == v.lower()
+    if col == "mc":
+        p = r["live status"].split()
+        return len(p) > 1 and p[0] == "up" and p[1] in v.split(",")
+    if col == "category":
+        return r["category"].lower() == v.lower()
+    return v.lower() in r[col].lower()
+
+
+def query_matches(r, groups):
+    return not groups or any(all(term_matches(r, t) for t in g) for g in groups)
+
+
+def cmd_export(args):
+    try:
+        q = parse_query(args)
+    except ValueError as e:
+        err(e)
+        out(c(f"  format: {EXPORT_FORMAT}", "dim"))
+        return out(c(f"  tip: {EXPORT_TIP}", "dim"))
+    allrows = load()
+    rows = {d: r for d, r in allrows.items() if query_matches(r, q)}
+    label = " ".join(args)
+    if not rows:
+        return out(c(f"  (nothing matches{': ' + label if label else ''}, files unchanged)", "dim"))
+    subs = export(rows, label)
+    out(f"  {c('✓', 'green')} exported {len(rows)} of {len(allrows)} rows" + (f" ({label})" if label else ""))
+    files = [("links.md", "markdown table", LINKS_MD), ("links.txt", "plain table", LINKS_TXT),
+             ("submission.txt", f"{c('← submit this to IMPHNEN', 'yellow')} · hostnames only, one per line "
+                                f"({len(subs)}, mode {S['submission']})", SUBMISSION)]
+    for name, what, path in files:
+        try:
+            path = "./" + str(path.relative_to(Path.cwd()))
+        except ValueError:
+            pass
+        out(f"    {name.ljust(15)} {what}   {c(path, 'dim')}")
+    if not args:
+        out(c(f"  format: {EXPORT_FORMAT}", "dim"))
+        out(c(f"  tip: {EXPORT_TIP}", "dim"))
 
 
 # --- httpx verify ------------------------------------------------------
@@ -1363,15 +1464,6 @@ def cmd_mark(args, on=True):
             save(rows)
 
 
-def cmd_md(args):
-    if args:
-        S["submission"] = args[0]
-    rows = load()
-    export(rows)
-    out(f"  {c('✓', 'green')} links.md, links.txt, submission.txt "
-        f"({len(submission_rows(rows))} hostnames, mode {S['submission']})")
-
-
 # --- deps / about ------------------------------------------------------
 BANNER = r"""
      _           _                   _
@@ -1697,8 +1789,6 @@ class Shell:
         except ValueError:
             return err(f"{key} needs a number")
         SRC[sk] = "set"
-        if sk == "submission":
-            export(load())
         v = S[sk]
         out(f"  {c('✓', 'green')} {key} = {','.join(v) if isinstance(v, list) else v}")
 
@@ -1844,7 +1934,8 @@ COMMANDS = {
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
-    "md": (cmd_md, "rebuild links.md / links.txt / submission.txt [up|all|unsubmitted]"),
+    "export": (cmd_export, "write links.md / links.txt / submission.txt [only up | cat=judi AND mc=200]"),
+    "md": (cmd_export, "alias of export"),
     "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots] [-y]"),
     "deps": (cmd_deps, "dependency check"),
     "config": (cmd_config, "config/config.toml [show|check|save|reset]"),

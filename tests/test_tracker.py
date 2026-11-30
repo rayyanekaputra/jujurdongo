@@ -25,10 +25,26 @@ def test_load_tolerates_missing_columns(iso):
     assert r["live status"] == "down" and r["title"] == "" and list(r) == j.COLS
 
 
-def test_save_writes_exports(iso):
+def test_save_does_not_export(iso):
+    j.save(rows(row("a.com", live_status="up 200")))
+    assert not (iso / "links.md").exists() and not (iso / "submission.txt").exists()
+
+
+def test_export_writes_all_three(iso, capsys):
     j.save(rows(row("a.com", live_status="up 200"), row("b.com", live_status="down")))
+    j.cmd_export([])
     assert (iso / "links.md").exists() and (iso / "links.txt").exists()
     assert (iso / "submission.txt").read_text() == "a.com\n"
+    o = capsys.readouterr().out
+    assert "submit this to IMPHNEN" in o and "format:" in o and "tip:" in o
+
+
+def test_filtered_export_has_no_tip(iso, capsys):
+    j.save(rows(row("a.com", live_status="up 200")))
+    j.cmd_export(["only", "up"])
+    o = capsys.readouterr().out
+    assert "exported 1 of 1" in o and "tip:" not in o
+    assert "filter: only up" in (iso / "links.md").read_text()
 
 
 @pytest.mark.parametrize("mode, want", [
@@ -42,12 +58,14 @@ def test_submission_modes(mode, want):
 
 def test_submission_is_hostnames_only(iso):
     j.save(rows(row("m.situs.com", live_status="up 200")))
+    j.cmd_export([])
     for line in (iso / "submission.txt").read_text().splitlines():
         assert "/" not in line and "?" not in line and j.clean(line) == line
 
 
 def test_links_md_escapes_pipes(iso):
     j.save(rows(row("a.com", title="x | y")))
+    j.cmd_export([])
     assert "x \\| y" in (iso / "links.md").read_text()
 
 
@@ -133,3 +151,65 @@ def test_migrate_shots(iso):
     assert (j.SHOTS / "a.com.png").exists() and (j.SHOTS / "a.com.txt").exists()
     assert not (j.SHOTS / "screenshot").exists()
     assert j.load()["a.com"]["evidence link"] == "data/screenshots/a.com.png"
+
+
+QROWS = [row("a.com", live_status="up 200", category="judi"),
+         row("b.com", live_status="up 301 → x.com", category="Judi"),
+         row("c.com", live_status="down", category="judi"),
+         row("d.com", live_status="up 200", category="scam", title="slot gacor"),
+         row("e.com", live_status="pending")]
+
+
+def q(*args):
+    g = j.parse_query(list(args))
+    return [r["domain"] for r in QROWS if j.query_matches(r, g)]
+
+
+@pytest.mark.parametrize("args, want", [
+    ((), ["a.com", "b.com", "c.com", "d.com", "e.com"]),
+    (("only", "up"), ["a.com", "b.com", "d.com"]),
+    (("up",), ["a.com", "b.com", "d.com"]),
+    (("only", "judi"), ["a.com", "b.com", "c.com"]),
+    (("cat=judi",), ["a.com", "b.com", "c.com"]),
+    (("mc=200",), ["a.com", "d.com"]),
+    (("mc=200,301",), ["a.com", "b.com", "d.com"]),
+    (("only", "up", "AND", "judi"), ["a.com", "b.com"]),
+    (("up", "judi"), ["a.com", "b.com"]),
+    (("only", "down", "OR", "pending"), ["c.com", "e.com"]),
+    (("cat=judi", "and", "mc=200"), ["a.com"]),
+    (("judi", "AND", "mc=200", "OR", "pending"), ["a.com", "e.com"]),
+    (("title=SLOT",), ["d.com"]),
+    (("only", "judi", "AND", "mc=301"), ["b.com"]),
+])
+def test_query(args, want):
+    assert q(*args) == want
+
+
+@pytest.mark.parametrize("args, msg", [
+    (["mcc=200"], 'unknown key "mcc"'), (["AND", "up"], "before it"), (["up", "OR"], "after it"),
+    (["up", "AND", "OR", "judi"], "before it"), (["cat="], "needs a value"),
+])
+def test_query_errors(args, msg):
+    with pytest.raises(ValueError, match=msg):
+        j.parse_query(args)
+
+
+def test_export_bad_query_writes_nothing(iso, capsys):
+    j.save(rows(row("a.com", live_status="up 200")))
+    j.cmd_export(["mcc=200"])
+    o = capsys.readouterr().out
+    assert "unknown key" in o and "format:" in o and "tip:" in o
+    assert not (iso / "links.md").exists()
+
+
+def test_export_no_match_keeps_files(iso, capsys):
+    j.save(rows(row("a.com", live_status="up 200")))
+    j.cmd_export([])
+    before = (iso / "submission.txt").read_text()
+    j.cmd_export(["only", "down"])
+    assert "nothing matches" in capsys.readouterr().out
+    assert (iso / "submission.txt").read_text() == before
+
+
+def test_md_is_export_alias():
+    assert j.COMMANDS["md"][0] is j.cmd_export is j.COMMANDS["export"][0]
