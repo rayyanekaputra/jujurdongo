@@ -56,7 +56,7 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py                       # interactive (banner, deps box, quick guide, yellow prompt)
 ./jujurdongo.py run                   # CT + verify every 60s
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [down] | ls [f] | show <d>
-./jujurdongo.py mark/unmark <d…> | export [filter] (md = alias) | deps | about
+./jujurdongo.py mark/unmark <d…> | export [filter] (md = alias; no args in the shell = export mode) | deps | about
 ./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   # deletes local data, keeps config/ + history
 ./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]
 ./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset]
@@ -84,7 +84,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - If httpx is missing, it falls back to a basic urllib check.
 - The category is set to `judi` automatically when the page title matches gambling words. Otherwise it's left blank for a human.
 - **Export is manual:** `save()` only writes tracker.csv. `export` / `md` (`cmd_export`) writes links.md/txt + submission.txt from rows matching a query: `parse_query()` → OR-groups of AND terms (AND before OR, no operator = AND, `only` is filler, no parens/NOT). Terms: a keyword (`match_filter` words, else category) or `key=value` (`mc` = status code list, `cat` = category exact, any column = contains). No match or bad query → nothing written. `submission` mode still applies on top for submission.txt. Files are stamped via `export_paths()` (`with_name` on `LINKS_*`/`SUBMISSION`); `exported_files()` globs them for `clear tracker`. `pre_warnings()` / `post_warnings()` flag an empty tracker / nothing verified / which file came out empty. Hints: `export_completions()` (live cats/codes), `export_help()` for `help export`, tip/format lines after a plain CLI `export` or an error, argparse epilog.
-- **Export mode (shell):** `export` with no args → `Shell.xmode` (token list, `OR` tokens between groups, implicit AND). `dispatch()` routes to `export_step()` while it's set; prompt is `export (N)>`. `mode_block()` ("you can type", bold words from `export_choices()`, which also feeds completion) shows on entry and on `help` only. `ls` previews 5 rows via `print_rows()` (`ls all` shows every row). `go` refuses at 0 rows or a dangling `or`. `q` / Ctrl+C leave without writing. `export <args>` in the shell still runs the one-liner.
+- **Export mode (shell):** `export` with no args → `Shell.xmode` (token list, `OR` tokens between groups, implicit AND). `dispatch()` routes to `export_step()` while it's set; prompt is `export (N)>`. `mode_block()` shows on entry and on `help` only, with rows **filter** (status words + `mc=<real codes>`), **category** (real categories from the tracker, kept apart from the built-in words, "or filter by any category you set yourself"), **combine** (`and` · `or`, AND is the default), **utilities** (`ls` `undo` `reset` `help`), **finish** (`go` · `q`), then **examples** (basic `up → go`, advanced `judi and mc=200 or pending → go`). Typeable words are bold, explanations dim. `help` adds an advanced `key=` row. `export_choices()` feeds tab completion. Several words on one line work (`and`/`only` are skipped). `ls` previews 5 rows via `print_rows()` (`ls all` shows every row). `go` refuses at 0 rows or a dangling `or`. `q` / Ctrl+C leave without writing. `export <args>` in the shell still runs the one-liner.
 - All data writes are atomic (temp file + `os.replace`). `LOCK` guards the files when CT runs in a thread.
 - **clear:** `CLEAR` maps targets to paths; asks via `confirm()` (`-y` skips). The shell refuses while the ct thread runs.
 - **Interactive mode:**
@@ -107,3 +107,5 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 3. Archive links (e.g. web.archive.org save) and urlscan evidence
 4. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
 5. Export in the user's tracker submission format
+
+The user cares a lot about UX in the shell. For new interactive features, show an ASCII mockup of the output first and iterate on it before coding.
