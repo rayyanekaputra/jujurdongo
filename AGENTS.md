@@ -102,10 +102,12 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 - Still manual (rare): real httpx/Chrome screenshots, live CT logs, readline redraw. Use a scratchpad copy and `script -qec "... jujurdongo.py" /dev/null` for interactive mode.
 
 ## Not done yet (rough priority)
-1. Enrich: ASN, NS, registrar, tracking IDs (GA/GTM/FB pixel)
-2. Pivot: reverse IP, shared NS/tracking IDs → `cluster id`
-3. Archive links (e.g. web.archive.org save) and urlscan evidence
-4. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
-5. Export in the user's tracker submission format
+1. **Next:** match strength/reason per domain. Record which keywords/regex hit (and their weight / a short description, e.g. `strong: gacor, slot` · `weak: 88`), keep it in the tracker and in exports, so it can be used as an export filter later
+2. Enrich: ASN, NS, registrar, tracking IDs (GA/GTM/FB pixel)
+3. Pivot: reverse IP, shared NS/tracking IDs → `cluster id`
+4. Archive links (e.g. web.archive.org save) and urlscan evidence
+5. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
+6. Export in the user's tracker submission format
+7. **Very end:** go beyond judol to any scam site (phishing, fake shops, investment fraud…): more keyword sets/categories, not just gambling
 
 The user cares a lot about UX in the shell. For new interactive features, show an ASCII mockup of the output first and iterate on it before coding.
