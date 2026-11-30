@@ -60,3 +60,17 @@ def test_config_save_also_saves_edited_kw(iso):
 def test_test_subcommand(capsys):
     j.cmd_kw(["test", "gacor88.com"])
     assert "gacor,88" in capsys.readouterr().out
+
+
+def test_kw_rescore_fills_only_blank(capsys):
+    from conftest import row
+    a, b = row("slotgacor.com"), row("togel.net")
+    a.update(score="", match="")
+    b.update(score="99", match="kept")
+    j.save({"slotgacor.com": a, "togel.net": b})
+    j.cmd_kw(["rescore"])
+    rows = j.load()
+    assert int(rows["slotgacor.com"]["score"]) >= 6
+    assert rows["slotgacor.com"]["match"].startswith("strong: ")
+    assert rows["togel.net"]["score"] == "99" and rows["togel.net"]["match"] == "kept"
+    assert "scored 1 rows" in capsys.readouterr().out

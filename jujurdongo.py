@@ -1291,8 +1291,19 @@ def cmd_kw(args):
         out(f"  {c('✓', 'green')} saved {S['keywords']} + {S['regex']} in config/")
     elif sub == "reset":
         cmd_config(["reset", "kw", "re"] + rest)
+    elif sub == "rescore":
+        with LOCK:
+            rows = load()
+            blank = [r for r in rows.values() if not r["score"]]
+            for r in blank:
+                sc, hs, hw = score_parts(r["domain"])
+                r.update(score=str(sc), match=match_text(hs, hw))
+            if blank:
+                save(rows)
+        out(f"  {c('✓', 'green')} scored {len(blank)} rows without a score"
+            + c(f"  ({len(rows) - len(blank)} already had one, left as is)", "dim"))
     else:
-        err("usage: kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset]")
+        err("usage: kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset | rescore]")
 
 
 def http_get(url, timeout=30):
@@ -1847,6 +1858,7 @@ HELP = """  {adding}
     kw re weak <regex>    add a regex (strong | weak | noise | title)
     kw test <domain…>     score + which patterns hit
     kw save · kw reset    write / restore config/keywords.txt + regex.txt
+    kw rescore            fill score + match for tracker rows that have none
 
   clear [all|tracker|cands|state|shots] [-y]   delete local data (asks first)
   deps · about · guide · help [cmd] · q"""
@@ -1865,7 +1877,7 @@ HELP_CMD = {
     "md": "",
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
     "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
-    "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.",
+    "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset | rescore]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.\n  kw rescore fills score + match for tracker rows that have none (others are left as is).",
     "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + every exported links-*/submission-* file · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
@@ -2125,7 +2137,7 @@ class Shell:
             opts = ["show", "check", "save", "reset"] if len(words) < 2 or (len(words) == 2 and not line.endswith(" ")) \
                 else ["toml", "kw", "re", "-y"]
         elif words[0] == "kw":
-            opts = ["show", "add", "rm", "re", "test", "save", "reset"] if len(words) < 2 or \
+            opts = ["show", "add", "rm", "re", "test", "save", "reset", "rescore"] if len(words) < 2 or \
                 (len(words) == 2 and not line.endswith(" ")) else (
                 ["strong", "weak", "noise"] if words[1] == "add" else list(KINDS) if words[1] == "re" else [])
         elif words[0] == "set" and (len(words) == 1 or (len(words) == 2 and not line.endswith(" "))):
@@ -2247,7 +2259,7 @@ COMMANDS = {
     "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots] [-y]"),
     "deps": (cmd_deps, "dependency check"),
     "config": (cmd_config, "config/config.toml [show|check|save|reset]"),
-    "kw": (cmd_kw, "keywords + regex [show|add|rm|re|test|save|reset]"),
+    "kw": (cmd_kw, "keywords + regex [show|add|rm|re|test|save|reset|rescore]"),
     "about": (cmd_about, "about jujurdongo"),
 }
 

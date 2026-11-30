@@ -46,7 +46,7 @@ All of `data/`, plus `links*.md`, `links*.txt` and `submission*.txt`, is **gitig
 
 Tracker columns (in order): `domain, category, discovery method, seed, ip, asn, nameserver, registrar,
 cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`.
-`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty (future enrich/pivot stages). `score` + `match` are set in `new_row()` via `score_parts()` / `match_text()` (`strong: slot, gacor · weak: 88`, regex hits show the matched text) from the patterns current at row creation; they're never rescored. Old trackers load with them blank.
+`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty (future enrich/pivot stages). `score` + `match` are set in `new_row()` via `score_parts()` / `match_text()` (`strong: slot, gacor · weak: 88`, regex hits show the matched text) from the patterns current at row creation; they're never rescored automatically. Old trackers load with them blank; `kw rescore` fills only blank rows.
 
 ## Running
 Use the project venv. System python has no `cryptography`. The venv was made by `uv` and has **no pip**:
@@ -59,7 +59,7 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py mark/unmark <d…> | export [filter] (md = alias; no args in the shell = export mode) | deps | about
 ./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   # deletes local data, keeps config/ + history
 ./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]
-./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset]
+./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset|rescore]
 ```
 Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
 --from-tip --min-score --kw --kw-weak --kw-file --all --interval --verify-every`; general `--no-color -q -v --submission`.
