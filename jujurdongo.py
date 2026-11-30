@@ -321,6 +321,88 @@ def config_problems(quiet=False):
                   + f"{name}: {detail}", file=sys.stderr)
 
 
+# config mode (shell): health first, then settings / rules / warnings
+def problems():
+    return [x for x in CHECK if x[0] in ("warn", "fail")]
+
+
+def health_box():
+    sym = {"ok": c("✓", "green"), "dflt": c("·", "gray"), "warn": c("!", "yellow"), "fail": c("✗", "red")}
+    rows, bad = {}, {}
+    for lvl, name, detail, _ in CHECK:                  # one line per file, worst level wins
+        if lvl in ("warn", "fail"):
+            bad[name] = bad.get(name, 0) + 1
+        if name not in rows or lvl == "fail":
+            rows[name] = (lvl, detail)
+    hx = [x for x in deps_check() if x[1] in ("httpx", "cryptography", "python")]
+    w = max([13] + [len(n) for n in rows])
+    lines = []
+    for name, (lvl, detail) in rows.items():
+        if name in bad and lvl != "fail":
+            lvl, detail = "warn", f"{bad[name]} bad line{'s' * (bad[name] > 1)} → warnings"
+        col = {"ok": None, "dflt": "gray", "warn": "yellow", "fail": "red"}[lvl]
+        lines.append(f"{sym[lvl]} {name.ljust(w)}  {c(detail, col) if col else detail}")
+    for lvl, name, detail, _ in hx:
+        lvl = {"opt": "dflt"}.get(lvl, lvl)
+        col = {"ok": None, "dflt": "gray", "warn": "yellow", "fail": "red"}[lvl]
+        lines.append(f"{sym[lvl]} {name.ljust(w)}  {c(detail, col) if col else detail}")
+    n = len(problems()) + sum(1 for x in hx if x[0] == "fail")
+    lines.append("─" * max(vlen(l) for l in lines))
+    lines.append(c(f"{n} problem{'s' * (n != 1)} · type warnings to see {'them' if n > 1 else 'it'}", "red", "bold")
+                 if n else c("all good", "green", "bold"))
+    return box("health", lines)
+
+
+def settings_box(changed=()):
+    lines, prev = [], None
+    for (sec, _), sk in TOML_KEYS.items():
+        src = SRC.get(sk, "default")
+        mark = c(" ●", "yellow") if sk in changed else ""
+        lines.append(f"{c((sec if sec != prev else '').ljust(8), 'dim')} {sk.ljust(13)} "
+                     f"{toml_val(S[sk]).ljust(22)} {c(src, 'yellow' if src in ('set', 'flag') else 'gray')}{mark}")
+        prev = sec
+    if changed:
+        lines.append(c("● = changed this session · save to keep", "dim"))
+    return box(f"settings ({CONF_TOML.name})", lines)
+
+
+def rules_box():
+    lines = []
+    for key, unit in (("keywords", "words"), ("regex", "patterns")):
+        ok = [(n, d) for lvl, n, d, _ in CHECK if lvl == "ok" and n.startswith(key + "/")]
+        if not ok:
+            lines.append(f"{c((key + '/').ljust(10), 'dim')} {c('none → built-in defaults', 'gray')}")
+        for i, (n, d) in enumerate(ok):
+            nb = sum(1 for lvl, m, _, _ in CHECK if m == n and lvl == "warn")
+            cnt = re.search(r"\d+", d).group()
+            lines.append(f"{c((key + '/' if i == 0 else '').ljust(10), 'dim')} {n.split('/', 1)[1].ljust(22)} "
+                         f"{cnt.rjust(4)} {unit}" + (c(f"  {nb} !", "yellow") if nb else ""))
+    lines.append(c("add a batch: drop a .txt into the folder, then check", "dim"))
+    return box("rules", lines)
+
+
+def warnings_box():
+    pr = problems()
+    if not pr:
+        return box("warnings", [c("none · all good", "green")])
+    return box("warnings", [f"{c('✗' if lvl == 'fail' else '!', 'red' if lvl == 'fail' else 'yellow')} "
+                            f"{name}  {detail}  {c(hint, 'dim')}" for lvl, name, detail, hint in pr])
+
+
+def cmode_block():
+    b, d = (lambda w: c(w, "bold")), (lambda w: c(w, "dim"))
+    dot, lab = d(" · "), (lambda w: d(w.ljust(10)))
+    return "\n".join([
+        "  ── config mode ──",
+        d("  you can type:"),
+        f"    {lab('view')} " + dot.join(b(w) for w in ("health", "settings", "rules", "warnings")),
+        f"    {lab('change')} {b('set <key> <value>')}{dot}{b('unset <key>')} {d('(back to what it was on entry)')}",
+        f"    {lab('rules')} {b('kw')}{dot}{b('kw test <d…>')}{dot}{b('kw add/rm/re …')}",
+        f"    {lab('utilities')} {b('check')} {d('(reload files from disk)')}{dot}{b('save')}{dot}"
+        f"{b('reset [toml|kw|re]')}{dot}{b('help')}",
+        f"    {lab('finish')} {b('q')} {d('(unsaved changes stay for this session)')}"])
+
+
 def cmd_config(args):
     sub = args[0] if args and not args[0].startswith("-") else "show"
     rest = [a for a in args[1:] if not a.startswith("-")]
@@ -1969,7 +2051,7 @@ HELP_CMD = {
     "export": "",
     "md": "",
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
-    "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
+    "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  no args in the shell = config mode: health, settings, rules, warnings in one place.\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
     "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset | rescore]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.\n  kw rescore fills score + match for tracker rows that have none (others are left as is).",
     "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + every exported links-*/submission-* file · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
@@ -1985,6 +2067,7 @@ class Shell:
     def __init__(self, quiet=False):
         self.quiet, self.ct, self.ct_thread, self.reading = quiet, None, None, False
         self.xmode, self.xcount = None, 0          # export mode: filter tokens, matching rows
+        self.cmode = None                          # config mode: snapshot of S on entry
         self.wlock = threading.Lock()
         try:
             import readline
@@ -1994,6 +2077,10 @@ class Shell:
 
     # prompt + async output
     def prompt(self):
+        if self.cmode is not None:
+            n = len(self.c_changed())
+            tail = f" ({n} unsaved)" if n else ""
+            return (f"\001\x1b[1;35m\002config\001\x1b[0m\002{tail}> " if COLOR else f"config{tail}> ")
         if self.xmode is not None:
             return (f"\001\x1b[1;36m\002export\001\x1b[0m\002 ({self.xcount})> " if COLOR
                     else f"export ({self.xcount})> ")
@@ -2108,6 +2195,70 @@ class Shell:
         v = S[sk]
         out(f"  {c('✓', 'green')} {key} = {','.join(v) if isinstance(v, list) else v}")
 
+    # config mode
+    def do_config(self, args):
+        if args:
+            return cmd_config(args)
+        self.cmode = dict(S)
+        out(health_box())
+        out(cmode_block())
+
+    def c_changed(self):
+        ch = [k for k in TOML_KEYS.values() if S[k] != self.cmode.get(k)]
+        return ch + [f"{w} edits" for w, src in (("kw", KW_SRC), ("re", RX_SRC)) if src[0] == "edited"]
+
+    def config_step(self, line):
+        words = line.split()
+        if not words:
+            return True
+        cmd, args = words[0].lower(), words[1:]
+        if cmd in ("q", "back", "quit", "exit"):
+            n = len(self.c_changed())
+            self.cmode = None
+            out(c("  left config mode" + (f" · {n} unsaved change(s) still active this session" if n else ""), "dim"))
+        elif cmd == "help":
+            out(cmode_block())
+        elif cmd == "health":
+            out(health_box())
+        elif cmd in ("settings", "show"):
+            out(settings_box([k for k in self.c_changed() if k in S]))
+        elif cmd == "rules":
+            out(rules_box())
+        elif cmd in ("warnings", "warn"):
+            out(warnings_box())
+        elif cmd == "check":
+            if self.c_changed() and not confirm("reload from disk? unsaved changes are dropped", args):
+                return out(c("  cancelled", "dim"))
+            for k in TOML_KEYS.values():
+                if SRC.get(k) != "flag":                 # CLI flags still win
+                    S[k], SRC[k] = DEFAULT_S[k], "default"
+            load_config()
+            self.cmode = dict(S)
+            out(health_box())
+        elif cmd == "set":
+            self.do_set(args)
+            if args:
+                out(health_box())
+        elif cmd == "unset" and args:
+            sk = args[0].replace("-", "_")
+            if sk not in self.cmode:
+                return err(f"unknown setting '{args[0]}'")
+            S[sk] = self.cmode[sk]
+            out(f"  {c('✓', 'green')} {args[0]} = {toml_val(S[sk])}  {c('(as on entry)', 'dim')}")
+        elif cmd == "save":
+            cmd_config(["save"])
+            self.cmode = dict(S)
+            out(health_box())
+        elif cmd == "reset":
+            cmd_config(["reset"] + args)
+            self.cmode = dict(S)
+            out(health_box())
+        elif cmd == "kw":
+            cmd_kw(line.split()[1:])
+        else:
+            err(f"unknown '{cmd}' in config mode (help · q to leave)")
+        return True
+
     # export mode
     def do_export(self, args):
         if args:
@@ -2208,7 +2359,7 @@ class Shell:
 
     def table(self):
         t = {k: v[0] for k, v in COMMANDS.items() if k not in ("ct", "run")}
-        t.update(ct=self.do_ct, set=self.do_set, export=self.do_export, md=self.do_export, clear=self.do_clear, help=self.do_help,
+        t.update(ct=self.do_ct, set=self.do_set, config=self.do_config, export=self.do_export, md=self.do_export, clear=self.do_clear, help=self.do_help,
                  guide=lambda a: self.guide(), deps=cmd_deps, about=cmd_about,
                  status=lambda a: self.status_line())
         return t
@@ -2216,7 +2367,12 @@ class Shell:
     def complete(self, text, state):
         line = self.rl.get_line_buffer().lstrip()
         words = line.split()
-        if self.xmode is not None:
+        if self.cmode is not None:
+            opts = (["health", "settings", "rules", "warnings", "set", "unset", "kw", "check", "save", "reset",
+                     "help", "q"] if len(words) < 2 and not line.endswith(" ") else
+                    list(SETTABLE) if words[0] in ("set", "unset") else ["toml", "kw", "re", "-y"]
+                    if words[0] == "reset" else ["show", "add", "rm", "re", "test"] if words[0] == "kw" else [])
+        elif self.xmode is not None:
             opts = export_choices(load().values()) + MODE_WORDS + [f"{k}=" for k in query_keys()]
             if words[:1] == ["ls"] and (len(words) > 1 or line.endswith(" ")):
                 opts = ["all"]
@@ -2265,6 +2421,8 @@ class Shell:
         import difflib
         if self.xmode is not None:
             return self.export_step(line)
+        if self.cmode is not None:
+            return self.config_step(line)
         raw = line.split()[:1] == ["kw"]          # keep regex backslashes intact
         words = line.split() if raw or line.count('"') % 2 else shlex.split(line)
         if not words:
@@ -2303,6 +2461,8 @@ class Shell:
                     if self.xmode is not None:
                         self.xmode = None
                         out(c("  left export mode, nothing written", "dim"))
+                    if self.cmode is not None:
+                        self.config_step("q")
                     continue
                 except EOFError:
                     print()

@@ -34,7 +34,7 @@ nothing gets written until you export. in interactive mode type `export`: you ge
 ./jujurdongo.py export cat=judi AND mc=200
 ```
 
-files get a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit to imphnen (hostnames only). `links-….md` / `links-….txt` are readable tables. verify first, or they come out empty (it warns you). settings are in `config/`.
+files get a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit to imphnen (hostnames only). `links-….md` / `links-….txt` are readable tables. verify first, or they come out empty (it warns you). settings are in `config/`. type `config` in the shell for config mode (health, settings, rules, warnings). keywords and regex are folders: drop a new `.txt` in `config/keywords/` or `config/regex/` per batch.
 
 ## rules
 

@@ -310,3 +310,72 @@ def test_mode_block_strength_without_scores():
 def test_color_match_plain():
     assert j.color_match("strong: slot, gacor · weak: 88") == "strong: slot, gacor · weak: 88"
     assert j.color_match("") == "—"
+
+
+# config mode
+def test_config_mode_enter_shows_health(sh, capsys):
+    j.load_config()
+    sh.dispatch("config")
+    o = capsys.readouterr().out
+    assert sh.cmode is not None
+    assert o.index("health") < o.index("config mode")
+    assert sh.prompt() == "config> "
+
+
+def test_config_mode_set_counts_unsaved_and_q(sh, capsys):
+    j.load_config()
+    sh.dispatch("config")
+    sh.dispatch("set min-score 5")
+    assert j.S["min_score"] == 5 and sh.prompt() == "config (1 unsaved)> "
+    sh.dispatch("unset min-score")
+    assert j.S["min_score"] == 3 and sh.prompt() == "config> "
+    sh.dispatch("set rl 7")
+    sh.dispatch("q")
+    assert sh.cmode is None and j.S["rl"] == 7
+    assert "1 unsaved" in capsys.readouterr().out
+
+
+def test_config_mode_save_clears_unsaved(sh, iso):
+    j.load_config()
+    sh.dispatch("config")
+    sh.dispatch("set min-score 5")
+    sh.dispatch("save")
+    assert sh.prompt() == "config> "
+    assert "min_score = 5" in j.CONF_TOML.read_text()
+
+
+def test_config_mode_health_and_warnings(sh, iso, capsys):
+    j.CONF.mkdir()
+    j.CONF_TOML.write_text("[ct]\nbogus = 1\n")
+    (iso / "config/regex").mkdir()
+    (iso / "config/regex/batch.txt").write_text("weak (unclosed\nstrong ^zz\n")
+    j.load_config()
+    sh.dispatch("config")
+    o = capsys.readouterr().out
+    assert "2 problems" in o and "1 bad line" in o
+    sh.dispatch("warnings")
+    o = capsys.readouterr().out
+    assert "bogus" in o and "regex/batch.txt" in o
+    sh.dispatch("rules")
+    assert "batch.txt" in capsys.readouterr().out
+
+
+def test_config_mode_all_good(sh, capsys):
+    j.load_config()
+    sh.dispatch("config")
+    sh.dispatch("warnings")
+    assert "all good" in capsys.readouterr().out
+
+
+def test_config_mode_kw_passthrough_and_unknown(sh, capsys):
+    sh.dispatch("config")
+    sh.dispatch(r"kw re weak ^q\d")
+    assert ("weak", r"^q\d") in j.RX
+    assert "(1 unsaved)" in sh.prompt()
+    sh.dispatch("ls")
+    assert "unknown 'ls' in config mode" in capsys.readouterr().out
+
+
+def test_config_with_args_still_one_liner(sh, capsys):
+    sh.dispatch("config show")
+    assert sh.cmode is None

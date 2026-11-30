@@ -32,7 +32,7 @@ belum ada file yang ditulis sampe kamu export. di mode interaktif ketik `export`
 ./jujurdongo.py export cat=judi AND mc=200
 ```
 
-nama filenya ada timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disubmit ke imphnen (hostname doang). `links-….md` / `links-….txt` tabel yang enak dibaca. verify dulu, kalo nggak hasilnya kosong (nanti dikasih tau). setting ada di folder `config/`.
+nama filenya ada timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disubmit ke imphnen (hostname doang). `links-….md` / `links-….txt` tabel yang enak dibaca. verify dulu, kalo nggak hasilnya kosong (nanti dikasih tau). setting ada di folder `config/`. ketik `config` di shell buat masuk config mode (health, settings, rules, warnings). keywords sama regex itu folder: tiap batch baru taruh aja `.txt` baru di `config/keywords/` atau `config/regex/`.
 
 ## aturan
 
