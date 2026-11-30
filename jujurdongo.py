@@ -593,17 +593,59 @@ def query_matches(r, groups):
     return not groups or any(all(term_matches(r, t) for t in g) for g in groups)
 
 
-def export_help():
-    rows = load().values()
+def cats_codes(rows):
+    """categories + up status codes that actually exist in these rows"""
     cats = sorted({r["category"].lower() for r in rows if r["category"]})
     codes = sorted({r["live status"].split()[1] for r in rows
                     if r["live status"].startswith("up ") and len(r["live status"].split()) > 1})
+    return cats, codes
+
+
+def export_choices(rows):
+    """filter words worth offering in export mode (block + tab completion)"""
+    cats, codes = cats_codes(rows)
+    return [*KEYWORDS[1:], *cats, *(f"mc={x}" for x in codes)]
+
+
+MODE_WORDS = ["ls", "undo", "reset", "or", "go", "q", "help"]
+
+
+def mode_block(allrows, advanced=False):
+    rs = list(allrows.values())
+    b = lambda w: c(w, "bold")
+    d = lambda w: c(w, "dim")
+    lines = [f"  ── export mode · {len(rs)} rows · {status_counts(rs)['up']} up ──",
+             d("  you can type:"),
+             f"    {d('filter')}   " + d(" · ").join(b(w) for w in export_choices(rs)),
+             f"    {d('either')}   {b('or')}        {d('(then a word: rows matching either side)')}",
+             f"    {d('other')}    {b('ls')} {d('(preview) ·')} {b('undo')} {d('·')} {b('reset')} {d('·')} {b('help')}",
+             f"    {d('finish')}   {b('go')} {d('(write files) ·')} {b('q')} {d('(leave, nothing written)')}"]
+    if advanced:
+        lines += [f"    {d('advanced')} " + d(" · ").join(b(k + "=") for k in query_keys())
+                  + d("   (cat= exact, mc= codes like 200,301, others = contains)")]
+    return "\n".join(lines)
+
+
+def mode_label(tokens):
+    lab, prev = [], None
+    for t in tokens:
+        if t != "OR" and prev not in (None, "OR"):
+            lab.append("AND")
+        lab.append(t)
+        prev = t
+    return " ".join(lab) or "(no filter)"
+
+
+def export_help():
+    rows = load().values()
+    cats, codes = cats_codes(rows)
     return f"""{EXPORT_FORMAT}
   only up                    only judi
   only up OR pending         cat=judi AND mc=200
   words: {' '.join(KEYWORDS[1:])} · or a category
   keys:  {' '.join(query_keys())}
   AND before OR · no operator = AND · md = export
+  type just `export` for export mode (step by step)
   in your tracker: cat = {', '.join(cats) or '—'} · mc = {', '.join(codes) or '—'}
   writes: links.md (markdown table) · links.txt (plain table)
           submission.txt (← submit this to IMPHNEN, hostnames only, one per line)"""
@@ -614,10 +656,7 @@ def export_completions(words, text):
     prev = words[-1] if len(words) > 1 else ""
     if prev and prev.lower() not in ("export", "md", "only", "and", "or") and not text:
         return ["AND", "OR"]
-    rows = load().values()
-    cats = sorted({r["category"].lower() for r in rows if r["category"]})
-    codes = sorted({r["live status"].split()[1] for r in rows
-                    if r["live status"].startswith("up ") and len(r["live status"].split()) > 1})
+    cats, codes = cats_codes(load().values())
     opts = ["only", *KEYWORDS[1:], *cats, *(f"cat={x}" for x in cats), *(f"mc={x}" for x in codes),
             *(f"{k}=" for k in query_keys() if k not in ("mc", "cat"))]
     if prev and prev.lower() not in ("export", "md", "and", "or", "only"):
@@ -1508,6 +1547,11 @@ def cmd_ls(args):
     rows = [r for r in ordered(load()) if match_filter(r, f)]
     if not rows:
         return out(c("  (nothing)", "dim"))
+    print_rows(rows)
+    out(c(f"  {len(rows)} shown", "dim"))
+
+
+def print_rows(rows):
     tw = shutil.get_terminal_size((120, 20)).columns
     dw = min(max(len(r["domain"]) for r in rows), 45)
     sw = min(max(len(r["live status"]) for r in rows), 28)
@@ -1518,7 +1562,6 @@ def cmd_ls(args):
                 f"{trunc(r['domain'], dw).ljust(dw)}  {c(r['ip'].ljust(15), 'dim')}  "
                 f"{trunc(r['title'], title_room) if title_room > 5 else ''}")
         out(line.rstrip())
-    out(c(f"  {len(rows)} shown", "dim"))
 
 
 def cmd_show(args):
@@ -1682,7 +1725,7 @@ GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
          ("ls [up|down|new]", "list tracked domains"),
          ("show <domain>", "all fields for one domain"),
          ("mark <domain>", "flag as submitted"),
-         ("export [only up]", "write links.md + submission.txt (for IMPHNEN)"),
+         ("export", "export mode: filter step by step, go = write files (submission for IMPHNEN)"),
          ("set ss on", "httpx options: ss, mc, ms, proxy, min-score, kw"),
          ("config save/reset", "persist settings to config/config.toml"),
          ("help · about · q", "")]
@@ -1706,8 +1749,8 @@ HELP = """  {adding}
     show <domain>         every field for one domain
     mark <domain> [...]   flag submitted
     unmark <domain>       undo
-    export [filter]       write links.md / links.txt / submission.txt (submit to IMPHNEN)
-                          only up · only judi · cat=judi AND mc=200 · help export
+    export                export mode: filter step by step, then go (submission.txt → IMPHNEN)
+    export <filter>       one-liner, writes right away: only up · cat=judi AND mc=200 · help export
 
   {settings}
     set                   show current settings
@@ -1763,6 +1806,7 @@ SETTABLE = {"ss": "bool", "st": "int", "mc": "str", "ms": "str", "proxy": "str",
 class Shell:
     def __init__(self, quiet=False):
         self.quiet, self.ct, self.ct_thread, self.reading = quiet, None, None, False
+        self.xmode, self.xcount = None, 0          # export mode: filter tokens, matching rows
         self.wlock = threading.Lock()
         try:
             import readline
@@ -1772,6 +1816,9 @@ class Shell:
 
     # prompt + async output
     def prompt(self):
+        if self.xmode is not None:
+            return (f"\001\x1b[1;36m\002export\001\x1b[0m\002 ({self.xcount})> " if COLOR
+                    else f"export ({self.xcount})> ")
         y = "\001\x1b[1;33m\002jujurdongo\001\x1b[0m\002" if COLOR else "jujurdongo"
         if self.ct_running():
             y += (" [ct \001\x1b[32m\002●\001\x1b[0m\002]" if COLOR else " [ct ●]")
@@ -1883,6 +1930,89 @@ class Shell:
         v = S[sk]
         out(f"  {c('✓', 'green')} {key} = {','.join(v) if isinstance(v, list) else v}")
 
+    # export mode
+    def do_export(self, args):
+        if args:
+            return cmd_export(args)
+        allrows = load()
+        self.xmode, self.xcount = [], len(allrows)
+        out(mode_block(allrows))
+        for x in pre_warnings(allrows):
+            err(x)
+
+    def x_rows(self, allrows, tokens=None):
+        t = list(self.xmode if tokens is None else tokens)
+        while t and t[-1] == "OR":
+            t.pop()
+        q = parse_query(t)
+        return {d: r for d, r in allrows.items() if query_matches(r, q)}
+
+    def x_report(self, allrows, mark="✓"):
+        rows = self.x_rows(allrows)
+        self.xcount = len(rows)
+        lab = mode_label(self.xmode)
+        if self.xmode and self.xmode[-1] == "OR":
+            return out(f"  {c(mark, 'green')} {lab} …   {c('now type the other side', 'dim')}")
+        n = f"→ {len(rows)} rows" + (" (try undo)" if not rows else "")
+        out(f"  {c(mark, 'green')} {lab.ljust(32)} {c(n, 'red' if not rows else 'bold')}")
+
+    def export_step(self, line):
+        words = line.split()
+        if not words:
+            return True
+        cmd, allrows = words[0].lower(), load()
+        if cmd in ("q", "back", "quit", "exit"):
+            self.xmode = None
+            out(c("  left export mode, nothing written", "dim"))
+        elif cmd == "help":
+            out(mode_block(allrows, advanced=True))
+        elif cmd == "ls":
+            rows = ordered(self.x_rows(allrows))
+            if len(words) > 1 and words[1] != "all":
+                rows = [r for r in rows if words[1] in r["domain"]]
+            out(c(f"  {mode_label(self.xmode)} → {len(rows)} rows", "dim"))
+            if not rows:
+                return True
+            lim = None if words[1:2] == ["all"] else 5
+            print_rows(rows[:lim])
+            if lim and len(rows) > lim:
+                out(c(f"  … {len(rows) - lim} more (ls all to see every row)", "dim"))
+        elif cmd == "undo":
+            if not self.xmode:
+                return out(c("  nothing to undo", "dim")) or True
+            self.xmode.pop()
+            self.x_report(allrows, "↶")
+        elif cmd == "reset":
+            self.xmode = []
+            self.x_report(allrows, "↶")
+        elif cmd == "go":
+            if self.xmode and self.xmode[-1] == "OR":
+                return err("finish the 'or' first (type a word) or undo") or True
+            rows = self.x_rows(allrows)
+            if not rows:
+                return err("0 rows match — undo or reset first, nothing written") or True
+            label = mode_label(self.xmode)
+            paths, subs = export(rows, label if self.xmode else "")
+            print_export_result(rows, len(allrows), label if self.xmode else "", paths, subs)
+            self.xmode = None
+            out(c("  (back to main prompt)", "dim"))
+        else:
+            new = list(self.xmode)
+            for w in words:
+                if w.lower() == "and" or w.lower() == "only":
+                    continue
+                new.append("OR" if w.lower() == "or" else w)
+            try:
+                if new and new[0] == "OR" or any(a == b == "OR" for a, b in zip(new, new[1:])):
+                    raise ValueError("'or' goes between two filters, e.g. up, or, pending")
+                self.x_rows(allrows, new)
+            except ValueError as e:
+                err(e)
+                return out(c("  filter unchanged · type help to see what you can type", "dim")) or True
+            self.xmode = new
+            self.x_report(allrows)
+        return True
+
     def do_clear(self, args):
         if self.ct_running():
             return err("ct is running — ct stop first, or it writes state/candidates right back")
@@ -1900,7 +2030,7 @@ class Shell:
 
     def table(self):
         t = {k: v[0] for k, v in COMMANDS.items() if k not in ("ct", "run")}
-        t.update(ct=self.do_ct, set=self.do_set, clear=self.do_clear, help=self.do_help,
+        t.update(ct=self.do_ct, set=self.do_set, export=self.do_export, md=self.do_export, clear=self.do_clear, help=self.do_help,
                  guide=lambda a: self.guide(), deps=cmd_deps, about=cmd_about,
                  status=lambda a: self.status_line())
         return t
@@ -1908,7 +2038,11 @@ class Shell:
     def complete(self, text, state):
         line = self.rl.get_line_buffer().lstrip()
         words = line.split()
-        if len(words) <= 1 and not line.endswith(" "):
+        if self.xmode is not None:
+            opts = export_choices(load().values()) + MODE_WORDS + [f"{k}=" for k in query_keys()]
+            if words[:1] == ["ls"] and (len(words) > 1 or line.endswith(" ")):
+                opts = ["all"]
+        elif len(words) <= 1 and not line.endswith(" "):
             opts = list(self.table()) + ["q"]
         elif words[0] in ("help",):
             opts = list(HELP_CMD)
@@ -1951,6 +2085,8 @@ class Shell:
 
     def dispatch(self, line):
         import difflib
+        if self.xmode is not None:
+            return self.export_step(line)
         raw = line.split()[:1] == ["kw"]          # keep regex backslashes intact
         words = line.split() if raw or line.count('"') % 2 else shlex.split(line)
         if not words:
@@ -1986,6 +2122,9 @@ class Shell:
                     line = input(self.prompt())
                 except KeyboardInterrupt:
                     print()
+                    if self.xmode is not None:
+                        self.xmode = None
+                        out(c("  left export mode, nothing written", "dim"))
                     continue
                 except EOFError:
                     print()

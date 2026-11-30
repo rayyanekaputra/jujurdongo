@@ -123,3 +123,130 @@ def test_help_export_shows_live_data(sh, capsys):
 
 def test_cli_epilog_mentions_export():
     assert "export only up" in j.build_parser().format_help()
+
+
+# --- export mode ---------------------------------------------------------
+def _mode_rows():
+    j.save({"a.com": row("a.com", live_status="up 200", category="judi"),
+            "b.com": row("b.com", live_status="up 301 → x.com", category="judi"),
+            "c.com": row("c.com", live_status="down", category="judi"),
+            "d.com": row("d.com", live_status="up 200", category="scam"),
+            "e.com": row("e.com"),
+            "f.com": row("f.com", live_status="up 200", category="judi"),
+            "g.com": row("g.com", live_status="up 200", category="judi"),
+            "h.com": row("h.com", live_status="up 200", category="judi"),
+            "i.com": row("i.com", live_status="up 200", category="judi")})
+
+
+def _exports(iso):
+    return sorted(iso.glob("submission-*.txt"))
+
+
+def test_mode_enter_shows_block_and_count(sh, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    o = capsys.readouterr().out
+    assert sh.xmode == [] and "export (9)> " in sh.prompt()
+    assert "you can type" in o and "judi" in o and "scam" in o and "mc=301" in o and "go" in o
+
+
+def test_mode_steps_narrow_and_undo(sh, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    capsys.readouterr()
+    sh.dispatch("up")
+    assert sh.xcount == 7
+    sh.dispatch("judi")
+    assert sh.xcount == 6
+    o = capsys.readouterr().out
+    assert "up AND judi" in o and "you can type" not in o
+    sh.dispatch("undo")
+    assert sh.xcount == 7 and sh.xmode == ["up"]
+    sh.dispatch("reset")
+    assert sh.xcount == 9 and sh.xmode == []
+
+
+def test_mode_or(sh, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    for w in ("down", "or"):
+        sh.dispatch(w)
+    assert "now type the other side" in capsys.readouterr().out
+    sh.dispatch("pending")
+    assert sh.xcount == 2 and "down OR pending" in capsys.readouterr().out
+
+
+def test_mode_bad_word_keeps_filter(sh, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    sh.dispatch("up")
+    sh.dispatch("mcc=200")
+    assert sh.xmode == ["up"] and "filter unchanged" in capsys.readouterr().out
+    sh.dispatch("or")
+    sh.dispatch("or")
+    assert sh.xmode == ["up", "OR"]
+
+
+def test_mode_help_shows_block_again(sh, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    capsys.readouterr()
+    sh.dispatch("help")
+    o = capsys.readouterr().out
+    assert "you can type" in o and "title=" in o
+
+
+def test_mode_ls_preview(sh, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    sh.dispatch("judi")
+    capsys.readouterr()
+    sh.dispatch("ls")
+    o = capsys.readouterr().out
+    assert sum(".com" in l for l in o.splitlines()) == 5 and "… 2 more" in o and "d.com" not in o
+    sh.dispatch("ls all")
+    assert sum(".com" in l for l in capsys.readouterr().out.splitlines()) == 7
+
+
+def test_mode_go_writes_and_leaves(sh, iso, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    sh.dispatch("judi")
+    sh.dispatch("mc=301")
+    sh.dispatch("go")
+    assert sh.xmode is None and _exports(iso)[0].read_text() == "b.com\n"
+    o = capsys.readouterr().out
+    assert "submit this to IMPHNEN" in o and "back to main prompt" in o
+
+
+def test_mode_q_writes_nothing(sh, iso):
+    _mode_rows()
+    sh.dispatch("export")
+    sh.dispatch("q")
+    assert sh.xmode is None and not _exports(iso)
+
+
+def test_mode_go_refuses_zero_rows(sh, iso, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    sh.dispatch("scam")
+    sh.dispatch("down")
+    assert "(try undo)" in capsys.readouterr().out
+    sh.dispatch("go")
+    assert sh.xmode is not None and not _exports(iso) and "nothing written" in capsys.readouterr().out
+
+
+def test_mode_completion(sh, monkeypatch):
+    if not sh.rl:
+        pytest.skip("no readline")
+    _mode_rows()
+    sh.dispatch("export")
+    opts = _complete(sh, monkeypatch, "", "")
+    assert "scam " in opts and "go " in opts and "mc=301 " in opts and "title=" in opts
+    assert _complete(sh, monkeypatch, "ls ", "") == ["all "]
+
+
+def test_export_with_args_writes_right_away(sh, iso):
+    _mode_rows()
+    sh.dispatch("export up judi")
+    assert sh.xmode is None and len(_exports(iso)) == 1
