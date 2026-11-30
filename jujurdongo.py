@@ -1684,14 +1684,16 @@ def kw_cell(v, w):
 
 def print_rows(rows):
     tw = shutil.get_terminal_size((120, 20)).columns
-    dw = min(max(len(r["domain"]) for r in rows), 45)
-    sw = min(max(len(r["live status"]) for r in rows), 28)
-    kw = min(max(len(", ".join(x for x, _ in match_words(r["match"])) or "—") for r in rows), 24)
+    dw = min(max(6, *(len(r["domain"]) for r in rows)), 45)
+    sw = min(max(6, *(len(r["live status"]) for r in rows)), 28)
+    kw = min(max(8, *(len(", ".join(x for x, _ in match_words(r["match"])) or "—") for r in rows)), 24)
+    title_room = max(0, tw - dw - sw - kw - 45)
+    out(c(f"    {'STATUS'.ljust(sw)}  SCORE  {'DOMAIN'.ljust(dw)}  {'KEYWORDS'.ljust(kw)}  {'IP'.ljust(15)}  "
+          f"{'TITLE' if title_room > 5 else ''}".rstrip(), "dim"))
     for r in rows:
         mark = c("✓", "green") if r["submitted"] else " "
-        title_room = max(0, tw - dw - sw - kw - 42)
         kc, kn = kw_cell(r["match"], kw)
-        line = (f"  {mark} {color_status(trunc(r['live status'], sw).ljust(sw))}  {color_score(r['score'])}  "
+        line = (f"  {mark} {color_status(trunc(r['live status'], sw).ljust(sw))}  {color_score(r['score'], 5)}  "
                 f"{trunc(r['domain'], dw).ljust(dw)}  {kc}{' ' * (kw - kn)}  {c(r['ip'].ljust(15), 'dim')}  "
                 f"{trunc(r['title'], title_room) if title_room > 5 else ''}")
         out(line.rstrip())

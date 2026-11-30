@@ -391,3 +391,10 @@ def test_kw_cell_truncates():
 
 def test_match_words_dedupes():
     assert j.match_words("strong: casino, casino") == [("casino", "strong")]
+
+
+def test_ls_header(capsys):
+    _scored()
+    j.cmd_ls([])
+    head = capsys.readouterr().out.splitlines()[0].split()
+    assert head[:5] == ["STATUS", "SCORE", "DOMAIN", "KEYWORDS", "IP"]
