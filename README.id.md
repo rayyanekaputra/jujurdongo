@@ -25,15 +25,14 @@ go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ./jujurdongo.py add situs.com
 ```
 
-belum ada file yang ditulis sampe kamu export:
+belum ada file yang ditulis sampe kamu export. di mode interaktif ketik `export`: masuk export mode, tambahin filter satu kata satu kata (`up`, `judi`, `mc=200`, `or`…), `ls` buat ngintip, `go` buat nulis. kalo udah tau maunya apa, sekali jalan:
 
 ```
-./jujurdongo.py export                       # semuanya
-./jujurdongo.py export only up               # atau: only judi, only up OR pending
-./jujurdongo.py export cat=judi AND mc=200   # key=value, AND / OR
+./jujurdongo.py export only up
+./jujurdongo.py export cat=judi AND mc=200
 ```
 
-`submission.txt` itu yang disubmit ke imphnen (hostname doang). `links.md` / `links.txt` tabel yang enak dibaca. setting ada di folder `config/`.
+nama filenya ada timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disubmit ke imphnen (hostname doang). `links-….md` / `links-….txt` tabel yang enak dibaca. verify dulu, kalo nggak hasilnya kosong (nanti dikasih tau). setting ada di folder `config/`.
 
 ## aturan
 

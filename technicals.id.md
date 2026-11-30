@@ -7,7 +7,7 @@ bagian nerd-nya. versi singkatnya ada di [README.id.md](README.id.md). versi eng
 1. **ct:** baca sertifikat baru dari static-ct tiled log (c2sp.org/static-ct-api). crt.sh sering down, censys/merklemap bayar, jadi langsung aja ke log-nya. penjelasan lengkapnya ada di [detail ct](#detail-ct). defaultnya dia milih shard let's encrypt yang nyakup sekarang + 75 hari dari log list-nya chrome, soalnya di situ sertifikat baru masuk.
 2. **scoring:** tiap hostname di sertifikat dikasih skor dari keyword dan regex yang kena. yang skornya ≥ `min_score` masuk ke `data/candidates.csv`.
 3. **verify:** kandidat pending dicek pakai httpx dari projectdiscovery. dapetnya status code, redirect ke mana, ip, cname, sama judul halaman.
-4. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export` (filter: `only up`, `only judi`, `cat=judi AND mc=200`, `… OR …`; AND duluan sebelum OR). `submission.txt` itu yang disubmit ke imphnen.
+4. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export`. `export` doang di shell buka export mode (satu kata filter per baris, jumlah baris live, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` langsung nulis (`only up`, `cat=judi AND mc=200`, AND duluan sebelum OR). nama file dikasih stempel `links-YYYY-MM-DD_HH-MM.md` dst. (wib); `submission-….txt` itu yang disubmit ke imphnen.
 
 semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptography`, sama binary httpx.
 
@@ -24,7 +24,7 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py ls [filter]          up | down | filtered | pending | new | unsubmitted | submitted | <teks>
 ./jujurdongo.py show <domain>        semua kolom buat satu domain
 ./jujurdongo.py mark / unmark <d...> tandain udah disubmit
-./jujurdongo.py export [filter]      tulis links.md / links.txt / submission.txt (md = alias)
+./jujurdongo.py export [filter]      tulis links-*.md/.txt + submission-*.txt yang distempel (md = alias)
 ./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re] [-y]
 ./jujurdongo.py kw [...]             show | add | rm | re | test | save | reset
 ./jujurdongo.py deps | about

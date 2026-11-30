@@ -27,15 +27,14 @@ go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ./jujurdongo.py add situs.com
 ```
 
-nothing gets written until you export:
+nothing gets written until you export. in interactive mode type `export`: you get export mode, add filters one word at a time (`up`, `judi`, `mc=200`, `or`…), `ls` to peek, `go` to write. one-liner if you know what you want:
 
 ```
-./jujurdongo.py export                       # everything
-./jujurdongo.py export only up               # or: only judi, only up OR pending
-./jujurdongo.py export cat=judi AND mc=200   # key=value, AND / OR
+./jujurdongo.py export only up
+./jujurdongo.py export cat=judi AND mc=200
 ```
 
-`submission.txt` is what you submit to imphnen (hostnames only). `links.md` / `links.txt` are readable tables. settings are in `config/`.
+files get a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit to imphnen (hostnames only). `links-….md` / `links-….txt` are readable tables. verify first, or they come out empty (it warns you). settings are in `config/`.
 
 ## rules
 

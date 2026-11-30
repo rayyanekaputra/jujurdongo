@@ -31,9 +31,9 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/state.json` | CT log + position (resume) |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat |
 | `data/.history` | interactive readline history |
-| `links.md` | generated readable table. Never edit by hand |
-| `links.txt` | the same table as plain text, space-aligned |
-| `submission.txt` | hostnames only (domains + subdomains, no paths/queries), one per line |
+| `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Never edit by hand |
+| `links-<stamp>.txt` | the same table as plain text, space-aligned |
+| `submission-<stamp>.txt` | what gets submitted to IMPHNEN: hostnames only (domains + subdomains, no paths/queries), one per line |
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
 | `pytest.ini` | `testpaths = tests`, `pythonpath = .` |
 | `requirements.txt` / `requirements-dev.txt` | `cryptography` / + `pytest` |
@@ -42,7 +42,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `technicals.md` / `technicals.id.md` | technical details, english / bahasa (casual, same style as the readmes). update both when the design changes. `## ct details` has the full ct breakdown (sycamore/shards, checkpoint, tile paths, binary parsing, curl examples); update it if the CT code changes |
 | `ct_poc.py`, `judol.py` | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
 
-All of `data/`, plus `links.md`, `links.txt` and `submission.txt`, is **gitignored**: it's local data and generated output, never committed.
+All of `data/`, plus `links*.md`, `links*.txt` and `submission*.txt`, is **gitignored**: it's local data and generated output, never committed.
 
 Tracker columns (in order): `domain, category, discovery method, seed, ip, asn, nameserver, registrar,
 cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname`.
@@ -83,7 +83,8 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - If httpx fails or times out, statuses are left unchanged.
   - If httpx is missing, it falls back to a basic urllib check.
 - The category is set to `judi` automatically when the page title matches gambling words. Otherwise it's left blank for a human.
-- **Export is manual:** `save()` only writes tracker.csv. `export` / `md` (`cmd_export`) writes links.md/txt + submission.txt from rows matching a query: `parse_query()` → OR-groups of AND terms (AND before OR, no operator = AND, `only` is filler, no parens/NOT). Terms: a keyword (`match_filter` words, else category) or `key=value` (`mc` = status code list, `cat` = category exact, any column = contains). No match or bad query → nothing written. `submission` mode still applies on top for submission.txt. Hints: `export_completions()` (live cats/codes), `export_help()` for `help export`, tip/format lines after plain `export` or an error, argparse epilog.
+- **Export is manual:** `save()` only writes tracker.csv. `export` / `md` (`cmd_export`) writes links.md/txt + submission.txt from rows matching a query: `parse_query()` → OR-groups of AND terms (AND before OR, no operator = AND, `only` is filler, no parens/NOT). Terms: a keyword (`match_filter` words, else category) or `key=value` (`mc` = status code list, `cat` = category exact, any column = contains). No match or bad query → nothing written. `submission` mode still applies on top for submission.txt. Files are stamped via `export_paths()` (`with_name` on `LINKS_*`/`SUBMISSION`); `exported_files()` globs them for `clear tracker`. `pre_warnings()` / `post_warnings()` flag an empty tracker / nothing verified / which file came out empty. Hints: `export_completions()` (live cats/codes), `export_help()` for `help export`, tip/format lines after a plain CLI `export` or an error, argparse epilog.
+- **Export mode (shell):** `export` with no args → `Shell.xmode` (token list, `OR` tokens between groups, implicit AND). `dispatch()` routes to `export_step()` while it's set; prompt is `export (N)>`. `mode_block()` ("you can type", bold words from `export_choices()`, which also feeds completion) shows on entry and on `help` only. `ls` previews 5 rows via `print_rows()` (`ls all` shows every row). `go` refuses at 0 rows or a dangling `or`. `q` / Ctrl+C leave without writing. `export <args>` in the shell still runs the one-liner.
 - All data writes are atomic (temp file + `os.replace`). `LOCK` guards the files when CT runs in a thread.
 - **clear:** `CLEAR` maps targets to paths; asks via `confirm()` (`-y` skips). The shell refuses while the ct thread runs.
 - **Interactive mode:**
