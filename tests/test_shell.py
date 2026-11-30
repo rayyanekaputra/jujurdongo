@@ -3,6 +3,7 @@ import sys
 import pytest
 
 import jujurdongo as j
+from conftest import row
 
 
 @pytest.fixture
@@ -86,3 +87,39 @@ def test_python_minimum_matches_tomllib(monkeypatch):
     monkeypatch.setattr(sys, "version_info", (3, 10, 0))
     py = next(r for r in j.deps_check() if r[1] == "python")
     assert py[0] == "fail"
+
+
+def _complete(sh, monkeypatch, line, text):
+    monkeypatch.setattr(sh.rl, "get_line_buffer", lambda: line, raising=False)
+    got, i = [], 0
+    while (o := sh.complete(text, i)) is not None:
+        got.append(o)
+        i += 1
+    return got
+
+
+def _export_rows():
+    j.save({"a.com": row("a.com", live_status="up 200", category="judi"),
+            "b.com": row("b.com", live_status="up 403", category="scam")})
+
+
+def test_export_completion(sh, monkeypatch):
+    if not sh.rl:
+        pytest.skip("no readline")
+    _export_rows()
+    assert _complete(sh, monkeypatch, "export up ", "") == ["AND ", "OR "]
+    first = _complete(sh, monkeypatch, "export ", "")
+    assert "only " in first and "cat=judi " in first and "mc=403 " in first and "ip=" in first
+    assert _complete(sh, monkeypatch, "export cat=", "cat=") == ["cat=judi ", "cat=scam "]
+    assert "mc=200 " in _complete(sh, monkeypatch, "export up AND mc", "mc")
+
+
+def test_help_export_shows_live_data(sh, capsys):
+    _export_rows()
+    sh.dispatch("help export")
+    o = capsys.readouterr().out
+    assert "cat = judi, scam" in o and "mc = 200, 403" in o and "submit this to IMPHNEN" in o
+
+
+def test_cli_epilog_mentions_export():
+    assert "export only up" in j.build_parser().format_help()

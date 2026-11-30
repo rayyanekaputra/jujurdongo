@@ -575,6 +575,38 @@ def query_matches(r, groups):
     return not groups or any(all(term_matches(r, t) for t in g) for g in groups)
 
 
+def export_help():
+    rows = load().values()
+    cats = sorted({r["category"].lower() for r in rows if r["category"]})
+    codes = sorted({r["live status"].split()[1] for r in rows
+                    if r["live status"].startswith("up ") and len(r["live status"].split()) > 1})
+    return f"""{EXPORT_FORMAT}
+  only up                    only judi
+  only up OR pending         cat=judi AND mc=200
+  words: {' '.join(KEYWORDS[1:])} · or a category
+  keys:  {' '.join(query_keys())}
+  AND before OR · no operator = AND · md = export
+  in your tracker: cat = {', '.join(cats) or '—'} · mc = {', '.join(codes) or '—'}
+  writes: links.md (markdown table) · links.txt (plain table)
+          submission.txt (← submit this to IMPHNEN, hostnames only, one per line)"""
+
+
+def export_completions(words, text):
+    """tab options for export/md. words = tokens before the one being typed"""
+    prev = words[-1] if len(words) > 1 else ""
+    if prev and prev.lower() not in ("export", "md", "only", "and", "or") and not text:
+        return ["AND", "OR"]
+    rows = load().values()
+    cats = sorted({r["category"].lower() for r in rows if r["category"]})
+    codes = sorted({r["live status"].split()[1] for r in rows
+                    if r["live status"].startswith("up ") and len(r["live status"].split()) > 1})
+    opts = ["only", *KEYWORDS[1:], *cats, *(f"cat={x}" for x in cats), *(f"mc={x}" for x in codes),
+            *(f"{k}=" for k in query_keys() if k not in ("mc", "cat"))]
+    if prev and prev.lower() not in ("export", "md", "and", "or", "only"):
+        opts += ["AND", "OR"]
+    return opts
+
+
 def cmd_export(args):
     try:
         q = parse_query(args)
@@ -1594,6 +1626,7 @@ GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
          ("ls [up|down|new]", "list tracked domains"),
          ("show <domain>", "all fields for one domain"),
          ("mark <domain>", "flag as submitted"),
+         ("export [only up]", "write links.md + submission.txt (for IMPHNEN)"),
          ("set ss on", "httpx options: ss, mc, ms, proxy, min-score, kw"),
          ("config save/reset", "persist settings to config/config.toml"),
          ("help · about · q", "")]
@@ -1617,7 +1650,8 @@ HELP = """  {adding}
     show <domain>         every field for one domain
     mark <domain> [...]   flag submitted
     unmark <domain>       undo
-    md [mode]             rebuild links.md / links.txt / submission.txt
+    export [filter]       write links.md / links.txt / submission.txt (submit to IMPHNEN)
+                          only up · only judi · cat=judi AND mc=200 · help export
 
   {settings}
     set                   show current settings
@@ -1655,7 +1689,8 @@ HELP_CMD = {
     "show": "show <domain>\n  every tracker column for one domain",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
     "unmark": "unmark <domain> [...]",
-    "md": "md [up|all|unsubmitted]\n  rebuild links.md, links.txt, submission.txt. mode = which rows go to submission.txt",
+    "export": "",
+    "md": "",
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
     "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
     "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.",
@@ -1798,6 +1833,9 @@ class Shell:
         cmd_clear(args)
 
     def do_help(self, args):
+        if args and args[0] in ("export", "md"):
+            head, _, rest = export_help().partition("\n")
+            return out(f"  {c(head, 'yellow', 'bold')}\n{c(rest, 'dim')}")
         if args and args[0] in HELP_CMD:
             head, _, rest = HELP_CMD[args[0]].partition("\n")
             return out(f"  {c(head, 'yellow', 'bold')}\n{c(rest, 'dim')}" if rest else f"  {c(head, 'yellow', 'bold')}")
@@ -1833,11 +1871,13 @@ class Shell:
             opts = ["all", *CLEAR, "-y"]
         elif words[0] in ("ls", "recheck"):
             opts = ["up", "down", "filtered", "pending", "new", "unsubmitted", "submitted"]
+        elif words[0] in ("export", "md"):
+            opts = export_completions(words if line.endswith(" ") else words[:-1], text)
         elif words[0] in ("show", "mark", "unmark"):
             opts = list(load())
         else:
             opts = []
-        m = [o + " " for o in opts if o.startswith(text)]
+        m = [o if o.endswith("=") else o + " " for o in opts if o.startswith(text)]
         return m[state] if state < len(m) else None
 
     def setup_readline(self):
@@ -1946,7 +1986,12 @@ COMMANDS = {
 
 def build_parser():
     ap = argparse.ArgumentParser(prog="jujurdongo.py", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+                                 formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog="export (submission.txt is what you submit to IMPHNEN):\n"
+                                        "  ./jujurdongo.py export only up\n"
+                                        "  ./jujurdongo.py export only judi\n"
+                                        "  ./jujurdongo.py export cat=judi AND mc=200\n"
+                                        "  ./jujurdongo.py export only up OR pending")
     ap.add_argument("cmd", nargs="?", help=", ".join(COMMANDS))
     ap.add_argument("args", nargs="*")
     ap.add_argument("--no-color", action="store_true")
