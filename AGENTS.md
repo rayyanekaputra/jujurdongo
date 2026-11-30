@@ -16,6 +16,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 ## How the user works
 - Quick drafts and iteration. Make minimal changes. Don't refactor just for its own sake.
 - **Don't add dependencies without asking.** The current runtime deps are the stdlib, `cryptography`, and the external `httpx` binary. `pytest` is the one approved **dev-only** dep (tests only; the tool never imports it).
+- An analogy ("kinda like suricata rules") describes the concept, not a spec. Plan the smallest change that keeps the existing formats.
 - For bigger changes, plan first and wait for the user's OK before implementing. Clear approval ("looks great", "yeah do that", "go") counts. Don't keep asking them to type "go", and don't interrupt while they're still listing things to add.
 - A bare "let's go" with no plan on the table is ambiguous. Ask what they mean, don't jump to the next backlog item.
 - When work is done, say plainly that it's built and committed (list the commits) and remind them that an open `./jujurdongo.py` shell still runs the old code until restarted. They can miss that the changes already landed.
@@ -60,7 +61,7 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [q] | ls [q] | show <d>   # q = export query
 ./jujurdongo.py mark/unmark <d…> | export [filter] (md = alias; no args in the shell = export mode) | deps | about
 ./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   # deletes local data, keeps config/ + history
-./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]
+./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]   # no args in the shell = config mode
 ./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset|rescore]
 ```
 Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PATH`; CT `--log --mon --backfill
