@@ -289,3 +289,24 @@ def test_export_mode_spaced_score():
     sh.xmode = []
     sh.export_step("score > 2")
     assert sh.xmode == ["score>2"] and list(sh.x_rows(j.load())) == ["a.com"]
+
+
+def test_mode_block_strength_row():
+    a, b = row("a.com", live_status="up 200"), row("b.com")
+    a.update(score="7", match="strong: slot, gacor · weak: 88")
+    b.update(score="3", match="strong: slot")
+    blk = j.mode_block({"a.com": a, "b.com": b})
+    assert "strength" in blk and "score>=6" in blk and "match=slot" in blk
+    assert "up and score>=6" in blk
+    assert "score>=" in j.mode_block({"a.com": a}, advanced=True).split("advanced", 1)[1]
+
+
+def test_mode_block_strength_without_scores():
+    a = row("a.com")
+    a.update(score="", match="")
+    assert "no scores yet" in j.mode_block({"a.com": a})
+
+
+def test_color_match_plain():
+    assert j.color_match("strong: slot, gacor · weak: 88") == "strong: slot, gacor · weak: 88"
+    assert j.color_match("") == "—"

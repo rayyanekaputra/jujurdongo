@@ -661,17 +661,24 @@ def mode_block(allrows, advanced=False):
              f"    {lab('category')} " + (dot.join(b(w) for w in cats) + "      " +
                                          d("(or filter by any category you set yourself)") if cats
                                          else d("(none yet — filter by any category you set yourself)")),
+             f"    {lab('strength')} " + (c("score>=6", "red", "bold") + dot + c("score>=3", "yellow") + dot
+                                         + b("score=N") + dot + b(f"match={top_keyword(rs)}") + "   "
+                                         + d("(score = strong +3, weak +1 · match = which keyword hit)")
+                                         if any(r["score"] for r in rs) else
+                                         d("(no scores yet — rows added before this feature are blank · kw rescore)")),
              f"    {lab('combine')} {b('and')}{dot}{b('or')}         "
              + d("(filters stack as AND by default · or = rows matching either side)"),
              f"    {lab('utilities')} {b('ls')} {d('(preview 5 rows)')}{dot}{b('undo')}{dot}{b('reset')}{dot}{b('help')}",
              f"    {lab('finish')} {b('go')} {d('(write files)')}{dot}{b('q')} {d('(leave, nothing written)')}"]
     if advanced:
-        lines.append(f"    {lab('advanced')} " + dot.join(b(k + "=") for k in query_keys())
-                     + d("   (cat= exact, mc= codes like 200,301, others = contains)"))
+        lines.append(f"    {lab('advanced')} " + dot.join(b(k + "=") for k in query_keys()) + dot + b("score>=")
+                     + d("   (cat= exact, mc= codes like 200,301, score > >= < <= =, others = contains)"))
     lines += [d("  examples:"),
               f"    {lab('basic')} {b('up')}  {d('→')}  {b('go')}" + " " * 32 + d("every live site"),
               f"    {lab('advanced')} {b('judi and mc=200 or pending')}  {d('→')}  {b('go')}        "
-              + d("live judi sites with 200, plus anything not verified yet")]
+              + d("live judi sites with 200, plus anything not verified yet"),
+              f"    {lab('strength')} {b('up and')} {c('score>=6', 'red', 'bold')}  {d('→')}  {b('go')}"
+              + " " * 19 + d("live sites with strong keyword hits")]
     return "\n".join(lines)
 
 
@@ -1624,6 +1631,23 @@ def cmd_ls(args):
     out(c(f"  {len(rows)} shown", "dim"))
 
 
+def top_keyword(rows, fallback="gacor"):
+    """most common keyword in the tracker's match column, for the export mode hint"""
+    from collections import Counter
+    n = Counter(w.strip() for r in rows for part in r["match"].split(" · ")
+                for w in part.partition(": ")[2].split(",") if w.strip())
+    return n.most_common(1)[0][0] if n else fallback
+
+
+def color_match(v):
+    """'strong: slot, gacor · weak: 88' with strong red, weak yellow, words bold"""
+    if not v:
+        return c("—", "dim")
+    col = {"strong": "red", "weak": "yellow"}
+    return c(" · ", "dim").join(c(k + ":", col.get(k, "dim")) + " " + c(w, "bold")
+                                for k, _, w in (p.partition(": ") for p in v.split(" · ")))
+
+
 def score_color(n):
     return ("red", "bold") if n >= 6 else ("yellow",) if n >= 3 else ("dim",)
 
@@ -1659,7 +1683,8 @@ def cmd_show(args):
         out(c(f"  ┌─ {d} ", "bold"))
         for k in COLS[1:]:
             v = r[k]
-            val = color_status(v) if k == "live status" else (v if v else c("—", "dim"))
+            val = (color_status(v) if k == "live status" else color_score(v, 1) if k == "score" and v
+                   else color_match(v) if k == "match" else v if v else c("—", "dim"))
             out(f"  │ {c(k.ljust(16), 'dim')} {val}")
         out(c("  └─", "bold"))
 
