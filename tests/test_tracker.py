@@ -371,3 +371,23 @@ def test_recheck_filter(monkeypatch):
     got.clear()
     j.cmd_recheck([])
     assert sorted(got) == ["old.org", "slotgacor.com", "togel.net"]
+
+
+def test_ls_shows_keywords(capsys):
+    _scored()
+    j.cmd_ls([])
+    lines = capsys.readouterr().out.splitlines()
+    by = {d: next(l for l in lines if d in l) for d in ("slotgacor.com", "togel.net", "old.org")}
+    assert "slot, gacor, 88" in by["slotgacor.com"] and "strong" not in by["slotgacor.com"]
+    assert "togel" in by["togel.net"].split("togel.net", 1)[1]
+    assert re.search(r"old\.org +—", by["old.org"])
+
+
+def test_kw_cell_truncates():
+    txt, n = j.kw_cell("strong: slot, gacor, maxwin · weak: 88", 12)
+    assert txt == "slot, gacor…" and n == 12
+    assert j.match_words("") == []
+
+
+def test_match_words_dedupes():
+    assert j.match_words("strong: casino, casino") == [("casino", "strong")]

@@ -1659,15 +1659,40 @@ def color_score(v, w=2):
     return c(v.rjust(w), *score_color(int(v)))
 
 
+def match_words(v):
+    """'strong: slot, gacor · weak: 88' -> [('slot', 'strong'), ('gacor', 'strong'), ('88', 'weak')]"""
+    out = [(w.strip(), k) for p in v.split(" · ") if p for k, _, ws in [p.partition(": ")]
+           for w in ws.split(",") if w.strip()]
+    return list(dict.fromkeys(out))          # a word hit twice is listed once
+
+
+def kw_cell(v, w):
+    """keywords only, strong red · weak yellow, cut to w columns. -> (colored, visible length)"""
+    words, n, parts = match_words(v), 0, []
+    if not words:
+        return c("—", "gray"), 1
+    for i, (word, k) in enumerate(words):
+        add = len(word) + (2 if i else 0)
+        if n + add > w:
+            parts.append(c("…", "dim"))
+            n += 1
+            break
+        parts.append((c(", ", "dim") if i else "") + c(word, "red" if k == "strong" else "yellow"))
+        n += add
+    return "".join(parts), n
+
+
 def print_rows(rows):
     tw = shutil.get_terminal_size((120, 20)).columns
     dw = min(max(len(r["domain"]) for r in rows), 45)
     sw = min(max(len(r["live status"]) for r in rows), 28)
+    kw = min(max(len(", ".join(x for x, _ in match_words(r["match"])) or "—") for r in rows), 24)
     for r in rows:
         mark = c("✓", "green") if r["submitted"] else " "
-        title_room = max(0, tw - dw - sw - 40)
+        title_room = max(0, tw - dw - sw - kw - 42)
+        kc, kn = kw_cell(r["match"], kw)
         line = (f"  {mark} {color_status(trunc(r['live status'], sw).ljust(sw))}  {color_score(r['score'])}  "
-                f"{trunc(r['domain'], dw).ljust(dw)}  {c(r['ip'].ljust(15), 'dim')}  "
+                f"{trunc(r['domain'], dw).ljust(dw)}  {kc}{' ' * (kw - kn)}  {c(r['ip'].ljust(15), 'dim')}  "
                 f"{trunc(r['title'], title_room) if title_room > 5 else ''}")
         out(line.rstrip())
 
