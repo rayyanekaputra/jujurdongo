@@ -147,7 +147,24 @@ def test_mode_enter_shows_block_and_count(sh, capsys):
     sh.dispatch("export")
     o = capsys.readouterr().out
     assert sh.xmode == [] and "export (9)> " in sh.prompt()
-    assert "you can type" in o and "judi" in o and "scam" in o and "mc=301" in o and "go" in o
+    assert "you can type" in o and "mc=301" in o and "go" in o
+    lines = {l.split()[0]: l for l in o.splitlines() if l.startswith("    ")}
+    assert "judi" not in lines["filter"] and "judi · scam" in lines["category"]
+    assert "and · or" in lines["combine"] and "ls" in lines["utilities"] and "go" in lines["finish"]
+    assert "basic" in lines and "judi and mc=200 or pending" in o
+
+
+def test_mode_block_no_categories(sh, capsys):
+    j.save({"a.com": row("a.com", live_status="up 200")})
+    sh.dispatch("export")
+    assert "(none yet — filter by any category you set yourself)" in capsys.readouterr().out
+
+
+def test_mode_advanced_example_works(sh):
+    _mode_rows()
+    sh.dispatch("export")
+    sh.dispatch("judi and mc=200 or pending")
+    assert sh.xmode == ["judi", "mc=200", "OR", "pending"] and sh.xcount == 6
 
 
 def test_mode_steps_narrow_and_undo(sh, capsys):

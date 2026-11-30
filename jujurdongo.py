@@ -612,17 +612,29 @@ MODE_WORDS = ["ls", "undo", "reset", "or", "go", "q", "help"]
 
 def mode_block(allrows, advanced=False):
     rs = list(allrows.values())
+    cats, codes = cats_codes(rs)
     b = lambda w: c(w, "bold")
     d = lambda w: c(w, "dim")
+    dot = d(" · ")
+    lab = lambda w: d(w.ljust(10))
+    filt = [*KEYWORDS[1:], *(f"mc={x}" for x in codes)]
     lines = [f"  ── export mode · {len(rs)} rows · {status_counts(rs)['up']} up ──",
              d("  you can type:"),
-             f"    {d('filter')}   " + d(" · ").join(b(w) for w in export_choices(rs)),
-             f"    {d('either')}   {b('or')}        {d('(then a word: rows matching either side)')}",
-             f"    {d('other')}    {b('ls')} {d('(preview) ·')} {b('undo')} {d('·')} {b('reset')} {d('·')} {b('help')}",
-             f"    {d('finish')}   {b('go')} {d('(write files) ·')} {b('q')} {d('(leave, nothing written)')}"]
+             f"    {lab('filter')} " + dot.join(b(w) for w in filt),
+             f"    {lab('category')} " + (dot.join(b(w) for w in cats) + "      " +
+                                         d("(or filter by any category you set yourself)") if cats
+                                         else d("(none yet — filter by any category you set yourself)")),
+             f"    {lab('combine')} {b('and')}{dot}{b('or')}         "
+             + d("(filters stack as AND by default · or = rows matching either side)"),
+             f"    {lab('utilities')} {b('ls')} {d('(preview 5 rows)')}{dot}{b('undo')}{dot}{b('reset')}{dot}{b('help')}",
+             f"    {lab('finish')} {b('go')} {d('(write files)')}{dot}{b('q')} {d('(leave, nothing written)')}"]
     if advanced:
-        lines += [f"    {d('advanced')} " + d(" · ").join(b(k + "=") for k in query_keys())
-                  + d("   (cat= exact, mc= codes like 200,301, others = contains)")]
+        lines.append(f"    {lab('advanced')} " + dot.join(b(k + "=") for k in query_keys())
+                     + d("   (cat= exact, mc= codes like 200,301, others = contains)"))
+    lines += [d("  examples:"),
+              f"    {lab('basic')} {b('up')}  {d('→')}  {b('go')}" + " " * 32 + d("every live site"),
+              f"    {lab('advanced')} {b('judi and mc=200 or pending')}  {d('→')}  {b('go')}        "
+              + d("live judi sites with 200, plus anything not verified yet")]
     return "\n".join(lines)
 
 
