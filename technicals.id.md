@@ -552,7 +552,7 @@ curl -s https://www.gstatic.com/ct/log_list/v3/all_logs_list.json \
 - harus httpx punya projectdiscovery, dicek pakai `-version`. cli `httpx` dari python ditolak. kalau httpx nggak ada, fallback ke cek urllib sederhana.
 - selalu jalan dengan `stdin=DEVNULL`, kalau nggak httpx nge-hang nungguin stdin.
 - output-nya di-stream (`Popen`), jadi spinner nunjukin `n/N` dan domain terakhir yang selesai. `-v` / `set verbose on` (default nyala, `[httpx] verbose` di config) nge-print command httpx, detail per domain, stderr, dan kenapa screenshot di-skip.
-- status: `up <code>`, `up <code> → <host>` (redirect ke host lain), `down`, `filtered` (nggak ada hasil pas `mc`/`ms` diisi), `pending`.
+- status ngikutin kode terakhir: `up <code>` (2xx), `redirected <code> → <host>` (ujungnya di host lain), `forbidden 401/403`, `not-found 404/410`, `error <code>` (4xx/5xx lainnya), `down` (nggak jawab), `filtered` (nggak ada hasil pas `mc`/`ms` diisi), `pending`. filter `alive` = apa aja yang jawab.
 - kalau httpx gagal atau timeout, status dibiarin kayak sebelumnya.
 - screenshot (`ss`) opt-in dan jalan sebagai pass httpx kedua ke url final domain yang hidup. pass itu jalan tanpa `-fr`, soalnya kalau pakai, semua png jadi 0 byte. dia pakai `-esb` dan `-t 5`, karena di default 50 thread chrome hampir nggak ngehasilin apa-apa. cuma png asli yang disimpan.
 - **keamanan:** pass biasa nggak pernah jalanin js halaman. pass screenshot render di headless chrome, jadi js situsnya jalan di situ, tapi tetap di dalam browser, dan apk juga nggak bisa jalan di linux. kalau mau lebih terisolasi, pakai firejail atau vm, `-system-chrome`, atau `proxy`.

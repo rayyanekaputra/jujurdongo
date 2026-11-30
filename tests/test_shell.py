@@ -171,14 +171,14 @@ def test_mode_steps_narrow_and_undo(sh, capsys):
     _mode_rows()
     sh.dispatch("export")
     capsys.readouterr()
-    sh.dispatch("up")
+    sh.dispatch("alive")
     assert sh.xcount == 7
     sh.dispatch("judi")
     assert sh.xcount == 6
     o = capsys.readouterr().out
-    assert "up AND judi" in o and "you can type" not in o
+    assert "alive AND judi" in o and "you can type" not in o
     sh.dispatch("undo")
-    assert sh.xcount == 7 and sh.xmode == ["up"]
+    assert sh.xcount == 7 and sh.xmode == ["alive"]
     sh.dispatch("reset")
     assert sh.xcount == 9 and sh.xmode == []
 
@@ -229,9 +229,9 @@ def test_mode_go_writes_and_leaves(sh, iso, capsys):
     _mode_rows()
     sh.dispatch("export")
     sh.dispatch("judi")
-    sh.dispatch("mc=301")
+    sh.dispatch("mc=200")
     sh.dispatch("go")
-    assert sh.xmode is None and _exports(iso)[0].read_text() == "b.com\n"
+    assert sh.xmode is None and _exports(iso)[0].read_text() == "a.com\nf.com\ng.com\nh.com\ni.com\n"
     o = capsys.readouterr().out
     assert "submit this to IMPHNEN" in o and "back to main prompt" in o
 

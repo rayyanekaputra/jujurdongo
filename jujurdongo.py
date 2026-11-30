@@ -59,16 +59,32 @@ def vlen(s):
     return len(ANSI_RE.sub("", s))
 
 
+ANSWERED = ("up", "redirected", "forbidden", "not-found", "error")   # server replied (= alive)
+ST_COLOR = {"up": "green", "redirected": "cyan", "forbidden": "yellow", "not-found": "gray", "error": "magenta",
+            "down": "red"}
+
+
+def status_word(code):
+    """http code -> up | redirected | forbidden | not-found | error"""
+    code = int(code or 0)
+    return ("up" if 200 <= code < 300 else "redirected" if 300 <= code < 400 else
+            "forbidden" if code in (401, 403) else "not-found" if code in (404, 410) else "error")
+
+
+def upgrade_status(st):
+    """old 'up <code>[ → host]' -> new words. other values unchanged"""
+    p = st.split()
+    if len(p) < 2 or p[0] != "up" or not p[1].isdigit():
+        return st
+    return f"redirected {' '.join(p[1:])}" if "→" in st else f"{status_word(p[1])} {p[1]}"
+
+
+def st_word(st):
+    return st.split()[0] if st else ""
+
+
 def color_status(st):
-    if st.startswith("up 2"):
-        return c(st, "green")
-    if st.startswith("up 3"):
-        return c(st, "cyan")
-    if st.startswith("up"):
-        return c(st, "yellow")
-    if st == "down":
-        return c(st, "red")
-    return c(st, "gray")
+    return c(st, ST_COLOR.get(st_word(st), "gray"))
 
 
 def out(*a):
@@ -486,6 +502,7 @@ def load():
         with open(TRACKER, newline="") as f:
             for r in csv.DictReader(f):
                 rows[r["domain"]] = {k: r.get(k) or "" for k in COLS}
+                rows[r["domain"]]["live status"] = upgrade_status(rows[r["domain"]]["live status"])
     return rows
 
 
@@ -526,25 +543,20 @@ def ordered(rows):
 def stats(rows):
     v = list(rows.values())
     st = [r["live status"] for r in v]
-    return {"tracked": len(v), "up": sum(s.startswith("up") for s in st),
+    w = [st_word(x) for x in st]
+    return {"tracked": len(v), "up": w.count("up"), "redirected": w.count("redirected"),
+            "forbidden": w.count("forbidden"), "not-found": w.count("not-found"), "error": w.count("error"),
             "down": st.count("down"), "filtered": st.count("filtered"),
             "pending": st.count("pending"), "submitted": sum(bool(r["submitted"]) for r in v)}
 
 
 def summary(rows, colored=False):
     s = stats(rows)
-    parts = [f"{s['tracked']} tracked", f"{s['up']} up", f"{s['down']} down"]
-    if s["filtered"]:
-        parts.append(f"{s['filtered']} filtered")
-    if s["pending"]:
-        parts.append(f"{s['pending']} pending")
-    parts.append(f"{s['submitted']} submitted")
-    if not colored:
-        return " · ".join(parts)
-    cols = ["bold", "green", "red", "gray", "yellow", "cyan"]
-    return " · ".join(c(p, cols[i] if i < 3 else ("gray" if "filtered" in p else
-                                                   "yellow" if "pending" in p else "cyan"))
-                      for i, p in enumerate(parts))
+    keys = ["up", "redirected", "forbidden", "not-found", "error", "down", "filtered", "pending"]
+    parts = [(f"{s['tracked']} tracked", "bold")] + [
+        (f"{s[k]} {k}", {**ST_COLOR, "filtered": "gray", "pending": "yellow"}[k]) for k in keys
+        if s[k] or k in ("up", "down")] + [(f"{s['submitted']} submitted", "cyan")]
+    return " · ".join(c(p, col) if colored else p for p, col in parts)
 
 
 def cell(r, k):
@@ -560,9 +572,9 @@ def submission_rows(rows, mode=None):
     mode = mode or S["submission"]
     rs = rows.values()
     if mode == "up":
-        rs = [r for r in rs if r["live status"].startswith("up")]
+        rs = [r for r in rs if st_word(r["live status"]) == "up"]
     elif mode == "unsubmitted":
-        rs = [r for r in rs if r["live status"].startswith("up") and not r["submitted"]]
+        rs = [r for r in rs if st_word(r["live status"]) == "up" and not r["submitted"]]
     return sorted({r["domain"] for r in rs})
 
 
@@ -610,7 +622,8 @@ def export(rows, label="", stamp=None):
 
 
 # --- export query: `only up AND judi`, `cat=judi OR mc=200` -----------
-KEYWORDS = ("all", "up", "down", "filtered", "pending", "new", "submitted", "unsubmitted")
+KEYWORDS = ("all", "up", "alive", "redirected", "forbidden", "not-found", "error", "down", "filtered", "pending",
+            "new", "submitted", "unsubmitted")
 KEY_ALIAS = {"mc": "mc", "code": "mc", "cat": "category", "status": "live status",
              "found": "found at (WIB)", "found_at": "found at (WIB)"}
 EXPORT_FORMAT = "export [only <word>] [key=value] [AND|OR …]"
@@ -690,7 +703,7 @@ def term_matches(r, term, loose=False):
         return r["category"].lower() == v.lower() or loose and v.lower() in r["domain"]
     if col == "mc":
         p = r["live status"].split()
-        return len(p) > 1 and p[0] == "up" and p[1] in v.split(",")
+        return len(p) > 1 and p[0] in ANSWERED and p[1] in v.split(",")
     if col == "category":
         return r["category"].lower() == v.lower()
     if col.startswith("score") and col[5:] in OPS:
@@ -717,7 +730,7 @@ def cats_codes(rows):
     """categories + up status codes that actually exist in these rows"""
     cats = sorted({r["category"].lower() for r in rows if r["category"]})
     codes = sorted({r["live status"].split()[1] for r in rows
-                    if r["live status"].startswith("up ") and len(r["live status"].split()) > 1})
+                    if st_word(r["live status"]) in ANSWERED and len(r["live status"].split()) > 1})
     return cats, codes
 
 
@@ -806,7 +819,7 @@ def export_completions(words, text):
 
 def status_counts(rows):
     st = [r["live status"] for r in rows]
-    return {"up": sum(x.startswith("up") for x in st), "pending": st.count("pending"),
+    return {"up": sum(st_word(x) == "up" for x in st), "pending": st.count("pending"),
             "down": st.count("down"), "filtered": st.count("filtered")}
 
 
@@ -952,11 +965,10 @@ def parse_hx(d):
     chain = d.get("chain_status_codes") or [d.get("status_code", 0)]
     final = clean(d.get("final_url") or d.get("location") or "")
     src = clean(d.get("input", ""))
-    st = f"up {chain[0]}"
     if final and final != src:
-        st += f" → {final}"
-    elif len(chain) > 1:
-        st = f"up {chain[-1]}"
+        st = f"redirected {chain[0]} → {final}"
+    else:
+        st = f"{status_word(chain[-1])} {chain[-1]}"
     return {"_url": d.get("final_url") or d.get("url") or "","live status": st, "ip": d.get("host_ip") or ",".join(d.get("a") or []),
             "cname": ",".join(d.get("cname") or []), "title": (d.get("title") or "").strip()}
 
@@ -1048,10 +1060,9 @@ def urllib_check(d):
         try:
             req = urllib.request.Request(f"{scheme}://{d}", headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=S["timeout"], context=ctx) as r:
-                return {"live status": f"up {r.status}"}
+                return {"live status": f"{status_word(r.status)} {r.status}"}
         except urllib.error.HTTPError as e:
-            if e.code < 500:
-                return {"live status": f"up {e.code}"}
+            return {"live status": f"{status_word(e.code)} {e.code}"}
         except Exception:
             pass
     return {"live status": "down"}
@@ -1126,7 +1137,8 @@ def verify_domains(doms, quiet=False):
                 res[d] = urllib_check(d)
                 vlog(f"{d}: {res[d]['live status']} (urllib)")
     if hx and S["ss"] and not failed:
-        targets = {d: v["_url"] or d for d, v in res.items() if v["live status"].startswith("up")}
+        targets = {d: v["_url"] or d for d, v in res.items()
+                   if st_word(v["live status"]) in ("up", "redirected")}
         if targets:
             with Spinner(f"screenshotting {len(targets)} (0/{len(targets)} done)…") as sp:
                 for d, ev in shoot(hx, targets, sp).items():
@@ -1158,8 +1170,7 @@ def verify_domains(doms, quiet=False):
 
 def result_line(r, dw=30):
     st = r["live status"]
-    dot = c("●", "green" if st.startswith("up 2") else "cyan" if st.startswith("up 3")
-            else "yellow" if st.startswith("up") else "gray" if st == "filtered" else "red")
+    dot = c("●", ST_COLOR.get(st_word(st), "gray"))
     stc = color_status(trunc(st, 34))
     stc += " " * max(0, 12 - vlen(stc))
     return (f"  {dot} {stc} {trunc(r['domain'], dw).ljust(dw)}  "
@@ -1731,8 +1742,10 @@ def match_filter(r, f):
     st = r["live status"]
     if f in ("", "all"):
         return True
-    if f == "up":
-        return st.startswith("up")
+    if f == "alive":
+        return st_word(st) in ANSWERED
+    if f in ANSWERED:
+        return st_word(st) == f
     if f in ("down", "filtered", "pending"):
         return st == f
     if f == "new":
@@ -2044,7 +2057,7 @@ HELP_CMD = {
     "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server [+ ss/mc/ms/proxy settings]",
     "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
-    "ls": "ls [filter]\n  up | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
+    "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
     "unmark": "unmark <domain> [...]",
@@ -2394,7 +2407,7 @@ class Shell:
         elif words[0] == "clear":
             opts = ["all", *CLEAR, "-y"]
         elif words[0] in ("ls", "recheck"):
-            opts = ["up", "down", "filtered", "pending", "new", "unsubmitted", "submitted"]
+            opts = list(KEYWORDS[1:])
         elif words[0] in ("export", "md"):
             opts = export_completions(words if line.endswith(" ") else words[:-1], text)
         elif words[0] in ("show", "mark", "unmark"):

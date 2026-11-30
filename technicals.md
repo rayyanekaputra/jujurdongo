@@ -608,7 +608,7 @@ issuer names, urls and noise. use `parse_tile` for anything real.
 - it has to be projectdiscovery's httpx, checked with `-version`. the python `httpx` cli gets rejected. if httpx is missing it falls back to a basic urllib check.
 - it always runs with `stdin=DEVNULL`, otherwise httpx hangs waiting on stdin.
 - output is streamed (`Popen`), so the spinner shows `n/N` and the last finished domain. `-v` / `set verbose on` (on by default, `[httpx] verbose` in the config) prints the httpx command, per-domain detail, stderr and why a screenshot was skipped.
-- statuses: `up <code>`, `up <code> → <host>` (redirects to another host), `down`, `filtered` (no result while `mc`/`ms` is set), `pending`.
+- statuses follow the final status code: `up <code>` (2xx), `redirected <code> → <host>` (ends up on another host), `forbidden 401/403`, `not-found 404/410`, `error <code>` (other 4xx/5xx), `down` (no answer), `filtered` (no result while `mc`/`ms` is set), `pending`. the `alive` filter = anything that answered.
 - if httpx fails or times out, statuses are left as they were.
 - screenshots (`ss`) are opt-in and run as a second httpx pass on the final urls of live domains. that pass runs without `-fr`, since with it every png comes out 0 bytes. it uses `-esb` and `-t 5`, because at the default 50 threads chrome produces almost nothing. only real pngs get kept.
 - **safety:** the normal pass never runs page js. the screenshot pass renders in headless chrome, so site js does run there, but it stays inside the browser, and apks can't run on linux anyway. if you want more isolation, use firejail or a vm, `-system-chrome`, or `proxy`.

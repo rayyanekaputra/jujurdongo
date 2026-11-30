@@ -61,7 +61,7 @@ def test_redirect_other_host(hx):
     track("a.com")
     hx.main = [{"input": "a.com", "chain_status_codes": [301, 200], "final_url": "https://b.com/x"}]
     j.verify_domains(["a.com"], quiet=True)
-    assert j.load()["a.com"]["live status"] == "up 301 → b.com"
+    assert j.load()["a.com"]["live status"] == "redirected 301 → b.com"
 
 
 def test_redirect_same_host(hx):
@@ -187,3 +187,29 @@ def test_verbose_screenshot_reasons(hx, capsys):
     j.verify_domains(["a.com", "b.com"])
     o = capsys.readouterr().out
     assert "a.com: no screenshot_path" in o and "b.com: no result from httpx" in o
+
+
+@pytest.mark.parametrize("chain,want", [
+    ([200], "up 200"), ([301, 200], "up 200"), ([403], "forbidden 403"), ([401], "forbidden 401"),
+    ([404], "not-found 404"), ([302, 404], "not-found 404"), ([410], "not-found 410"),
+    ([503], "error 503"), ([429], "error 429"), ([302], "redirected 302")])
+def test_status_words_follow_final_code(chain, want):
+    assert j.parse_hx({"input": "a.com", "chain_status_codes": chain})["live status"] == want
+
+
+def test_old_statuses_upgrade_on_load():
+    j.save({"a.com": row("a.com", live_status="up 403"), "b.com": row("b.com", live_status="up 301 → x.com"),
+            "c.com": row("c.com", live_status="up 200"), "d.com": row("d.com", live_status="down"),
+            "e.com": row("e.com", live_status="up 503")})
+    st = {d: r["live status"] for d, r in j.load().items()}
+    assert st == {"a.com": "forbidden 403", "b.com": "redirected 301 → x.com", "c.com": "up 200",
+                  "d.com": "down", "e.com": "error 503"}
+
+
+def test_new_filters_and_summary():
+    rows = {d: row(d, live_status=s) for d, s in (("a.com", "up 200"), ("b.com", "forbidden 403"),
+                                                  ("c.com", "not-found 404"), ("d.com", "down"))}
+    assert [r["domain"] for r in rows.values() if j.match_filter(r, "alive")] == ["a.com", "b.com", "c.com"]
+    assert [r["domain"] for r in rows.values() if j.match_filter(r, "forbidden")] == ["b.com"]
+    assert [r["domain"] for r in rows.values() if j.match_filter(r, "up")] == ["a.com"]
+    assert j.summary(rows) == "4 tracked · 1 up · 1 forbidden · 1 not-found · 1 down · 0 submitted"
