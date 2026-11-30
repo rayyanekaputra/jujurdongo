@@ -598,12 +598,13 @@ def parse_query(args):
     return groups
 
 
-def term_matches(r, term):
+def term_matches(r, term, loose=False):
+    """loose (ls/recheck): a bare unknown word also matches part of the domain"""
     col, v = term
     if col is None:
         if v.lower() in KEYWORDS:
             return match_filter(r, v.lower())
-        return r["category"].lower() == v.lower()
+        return r["category"].lower() == v.lower() or loose and v.lower() in r["domain"]
     if col == "mc":
         p = r["live status"].split()
         return len(p) > 1 and p[0] == "up" and p[1] in v.split(",")
@@ -615,8 +616,18 @@ def term_matches(r, term):
     return v.lower() in r[col].lower()
 
 
-def query_matches(r, groups):
-    return not groups or any(all(term_matches(r, t) for t in g) for g in groups)
+def query_matches(r, groups, loose=False):
+    return not groups or any(all(term_matches(r, t, loose) for t in g) for g in groups)
+
+
+def filter_rows(rows, args):
+    """ls/recheck: same query as export, bare words also search the domain. None on a bad query"""
+    try:
+        q = parse_query(args)
+    except ValueError as e:
+        err(e)
+        return None
+    return [r for r in rows if query_matches(r, q, loose=True)]
 
 
 def cats_codes(rows):
@@ -1066,9 +1077,10 @@ def result_line(r, dw=30):
 
 
 def cmd_recheck(args):
-    rows = load()
-    f = args[0] if args else "all"
-    doms = [d for d, r in rows.items() if match_filter(r, f)]
+    rs = filter_rows(load().values(), args)
+    if rs is None:
+        return
+    doms = [r["domain"] for r in rs]
     if not doms:
         return out(c("  (nothing to recheck)", "dim"))
     verify_domains(doms)
@@ -1592,12 +1604,24 @@ def match_filter(r, f):
 
 
 def cmd_ls(args):
-    f = args[0] if args else ""
-    rows = [r for r in ordered(load()) if match_filter(r, f)]
+    rows = filter_rows(ordered(load()), args)
+    if rows is None:
+        return
     if not rows:
         return out(c("  (nothing)", "dim"))
     print_rows(rows)
     out(c(f"  {len(rows)} shown", "dim"))
+
+
+def score_color(n):
+    return ("red", "bold") if n >= 6 else ("yellow",) if n >= 3 else ("dim",)
+
+
+def color_score(v, w=2):
+    """score cell for ls: red ≥6, yellow ≥3, · when the row has none"""
+    if not v:
+        return c("·".rjust(w), "gray")
+    return c(v.rjust(w), *score_color(int(v)))
 
 
 def print_rows(rows):
@@ -1606,8 +1630,8 @@ def print_rows(rows):
     sw = min(max(len(r["live status"]) for r in rows), 28)
     for r in rows:
         mark = c("✓", "green") if r["submitted"] else " "
-        title_room = max(0, tw - dw - sw - 36)
-        line = (f"  {mark} {color_status(trunc(r['live status'], sw).ljust(sw))}  "
+        title_room = max(0, tw - dw - sw - 40)
+        line = (f"  {mark} {color_status(trunc(r['live status'], sw).ljust(sw))}  {color_score(r['score'])}  "
                 f"{trunc(r['domain'], dw).ljust(dw)}  {c(r['ip'].ljust(15), 'dim')}  "
                 f"{trunc(r['title'], title_room) if title_room > 5 else ''}")
         out(line.rstrip())
@@ -1771,7 +1795,7 @@ GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
          ("ct start / stop", "watch CT logs in the background"),
          ("pending", "CT candidates waiting for verify"),
          ("verify", "run httpx on pending"),
-         ("ls [up|down|new]", "list tracked domains"),
+         ("ls [up|down|new|score>=6]", "list tracked domains"),
          ("show <domain>", "all fields for one domain"),
          ("mark <domain>", "flag as submitted"),
          ("export", "export mode: filter step by step, go = write files (submission for IMPHNEN)"),
@@ -1791,10 +1815,10 @@ HELP = """  {adding}
   {verify}
     pending [N]           list CT candidates not yet verified
     verify                httpx on all pending
-    recheck [down]        re-verify tracked domains (or only down ones)
+    recheck [filter]      re-verify tracked domains, e.g. recheck down
 
   {tracker}
-    ls [filter]           up | down | filtered | new | unsubmitted | submitted | <text>
+    ls [filter]           up | down | new | score>=6 | match=gacor | <text> (same as export)
     show <domain>         every field for one domain
     mark <domain> [...]   flag submitted
     unmark <domain>       undo
@@ -1832,8 +1856,8 @@ HELP_CMD = {
     "ct": "ct start | stop | status\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.",
     "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server [+ ss/mc/ms/proxy settings]",
-    "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down",
-    "ls": "ls [filter]\n  up | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>",
+    "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
+    "ls": "ls [filter]\n  up | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
     "unmark": "unmark <domain> [...]",
@@ -2213,7 +2237,7 @@ COMMANDS = {
     "verify": (cmd_verify, "httpx on all pending candidates"),
     "run": (cmd_run, "ct + verify together in one process"),
     "add": (lambda a: cmd_add(a), "add + verify domains"),
-    "ls": (cmd_ls, "list tracked domains [up|down|new|unsubmitted|<text>]"),
+    "ls": (cmd_ls, "list tracked domains [up|down|new|score>=6|<text>] (same filters as export)"),
     "show": (cmd_show, "every field for one domain"),
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),

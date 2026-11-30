@@ -20,8 +20,8 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py pending [n]          kandidat yang nunggu verify
 ./jujurdongo.py verify               httpx ke semua yang pending
 ./jujurdongo.py add <domain...>      tambah + verify manual (url juga boleh, nanti dibersihin)
-./jujurdongo.py recheck [filter]     verify ulang domain di tracker, misal recheck down
-./jujurdongo.py ls [filter]          up | down | filtered | pending | new | unsubmitted | submitted | <teks>
+./jujurdongo.py recheck [filter]     verify ulang domain di tracker, misal recheck down and score>=6
+./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skornya ikut tampil
 ./jujurdongo.py show <domain>        semua kolom buat satu domain
 ./jujurdongo.py mark / unmark <d...> tandain udah disubmit
 ./jujurdongo.py export [filter]      tulis links-*.md/.txt + submission-*.txt yang distempel (md = alias)

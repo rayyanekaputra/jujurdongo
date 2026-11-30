@@ -318,3 +318,56 @@ def test_score_ops(q, want):
 def test_operator_words_never_become_categories(q):
     with pytest.raises(ValueError):
         j.parse_query(q)
+
+
+def _scored():
+    a, b, z = row("slotgacor.com", live_status="up 200"), row("togel.net", live_status="down"), row("old.org")
+    a.update(score="7", match="strong: slot, gacor · weak: 88", category="judi")
+    b.update(score="3", match="strong: togel")
+    z.update(score="", match="")                  # row from before score existed
+    j.save({r["domain"]: r for r in (a, b, z)})
+
+
+@pytest.mark.parametrize("args, want", [
+    ([], {"slotgacor.com", "togel.net", "old.org"}),
+    (["up"], {"slotgacor.com"}),
+    (["score>=6"], {"slotgacor.com"}),
+    (["up", "and", "score>=3"], {"slotgacor.com"}),
+    (["match=togel"], {"togel.net"}),
+    (["judi", "or", "down"], {"slotgacor.com", "togel.net"}),
+    (["gacor"], {"slotgacor.com"}),          # plain word still searches the domain
+    (["old"], {"old.org"}),
+])
+def test_ls_filters(capsys, args, want):
+    _scored()
+    j.cmd_ls(args)
+    o = capsys.readouterr().out
+    got = {d for d in ("slotgacor.com", "togel.net", "old.org") if d in o}
+    assert got == want
+
+
+def test_ls_bad_query(capsys):
+    _scored()
+    j.cmd_ls(["foo>2"])
+    assert "slotgacor.com" not in capsys.readouterr().out
+
+
+def test_ls_score_column(capsys):
+    _scored()
+    j.cmd_ls([])
+    lines = capsys.readouterr().out.splitlines()
+    by = {d: next(l for l in lines if d in l) for d in ("slotgacor.com", "togel.net", "old.org")}
+    assert " 7  slotgacor.com" in by["slotgacor.com"]
+    assert " 3  togel.net" in by["togel.net"]
+    assert " ·  old.org" in by["old.org"]
+
+
+def test_recheck_filter(monkeypatch):
+    _scored()
+    got = []
+    monkeypatch.setattr(j, "verify_domains", lambda d: got.extend(d))
+    j.cmd_recheck(["down", "and", "score>=3"])
+    assert got == ["togel.net"]
+    got.clear()
+    j.cmd_recheck([])
+    assert sorted(got) == ["old.org", "slotgacor.com", "togel.net"]

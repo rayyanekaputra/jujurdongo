@@ -20,8 +20,8 @@ it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptogra
 ./jujurdongo.py pending [n]          candidates waiting for verify
 ./jujurdongo.py verify               httpx on all pending
 ./jujurdongo.py add <domain...>      add + verify by hand (urls are fine, they get cleaned)
-./jujurdongo.py recheck [filter]     re-verify tracked domains, e.g. recheck down
-./jujurdongo.py ls [filter]          up | down | filtered | pending | new | unsubmitted | submitted | <text>
+./jujurdongo.py recheck [filter]     re-verify tracked domains, e.g. recheck down and score>=6
+./jujurdongo.py ls [filter]          same filters as export (up, score>=6, match=gacor, judi or pending…) or <text>; shows the score
 ./jujurdongo.py show <domain>        every column for one domain
 ./jujurdongo.py mark / unmark <d...> flag as submitted
 ./jujurdongo.py export [filter]      write stamped links-*.md/.txt + submission-*.txt (md = alias)
