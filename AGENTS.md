@@ -56,7 +56,7 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py                       # interactive (banner, deps box, quick guide, yellow prompt)
 ./jujurdongo.py run                   # CT + verify every 60s
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [down] | ls [f] | show <d>
-./jujurdongo.py mark/unmark <d…> | md [up|all|unsubmitted] | deps | about
+./jujurdongo.py mark/unmark <d…> | export [filter] (md = alias) | deps | about
 ./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   # deletes local data, keeps config/ + history
 ./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]
 ./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset]
@@ -83,6 +83,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - If httpx fails or times out, statuses are left unchanged.
   - If httpx is missing, it falls back to a basic urllib check.
 - The category is set to `judi` automatically when the page title matches gambling words. Otherwise it's left blank for a human.
+- **Export is manual:** `save()` only writes tracker.csv. `export` / `md` (`cmd_export`) writes links.md/txt + submission.txt from rows matching a query: `parse_query()` → OR-groups of AND terms (AND before OR, no operator = AND, `only` is filler, no parens/NOT). Terms: a keyword (`match_filter` words, else category) or `key=value` (`mc` = status code list, `cat` = category exact, any column = contains). No match or bad query → nothing written. `submission` mode still applies on top for submission.txt. Hints: `export_completions()` (live cats/codes), `export_help()` for `help export`, tip/format lines after plain `export` or an error, argparse epilog.
 - All data writes are atomic (temp file + `os.replace`). `LOCK` guards the files when CT runs in a thread.
 - **clear:** `CLEAR` maps targets to paths; asks via `confirm()` (`-y` skips). The shell refuses while the ct thread runs.
 - **Interactive mode:**

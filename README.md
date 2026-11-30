@@ -27,7 +27,15 @@ go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ./jujurdongo.py add situs.com
 ```
 
-results end up in `links.md` and `submission.txt`. settings are in `config/`.
+nothing gets written until you export:
+
+```
+./jujurdongo.py export                       # everything
+./jujurdongo.py export only up               # or: only judi, only up OR pending
+./jujurdongo.py export cat=judi AND mc=200   # key=value, AND / OR
+```
+
+`submission.txt` is what you submit to imphnen (hostnames only). `links.md` / `links.txt` are readable tables. settings are in `config/`.
 
 ## rules
 

@@ -25,7 +25,15 @@ go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ./jujurdongo.py add situs.com
 ```
 
-hasilnya ada di `links.md` dan `submission.txt`. setting ada di folder `config/`.
+belum ada file yang ditulis sampe kamu export:
+
+```
+./jujurdongo.py export                       # semuanya
+./jujurdongo.py export only up               # atau: only judi, only up OR pending
+./jujurdongo.py export cat=judi AND mc=200   # key=value, AND / OR
+```
+
+`submission.txt` itu yang disubmit ke imphnen (hostname doang). `links.md` / `links.txt` tabel yang enak dibaca. setting ada di folder `config/`.
 
 ## aturan
 

@@ -7,7 +7,7 @@ the nerdy bits. for the short version see [README.md](README.md). bahasa version
 1. **ct:** reads new certificates from a static-ct tiled log (c2sp.org/static-ct-api). crt.sh keeps going down and censys/merklemap cost money, so this goes straight to the logs. the full breakdown is under [ct details](#ct-details). by default it picks the let's encrypt shard that covers now + 75 days from chrome's log list, since that's where fresh certs land.
 2. **scoring:** every hostname in a cert gets a score from keyword and regex matches. anything at or above `min_score` goes into `data/candidates.csv`.
 3. **verify:** pending candidates go through projectdiscovery httpx. you get the status code, the redirect target, ip, cname and page title.
-4. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` get regenerated from it on every write.
+4. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export` (filters: `only up`, `only judi`, `cat=judi AND mc=200`, `… OR …`; AND before OR). `submission.txt` is what goes to imphnen.
 
 it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptography` and the httpx binary.
 
@@ -24,7 +24,7 @@ it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptogra
 ./jujurdongo.py ls [filter]          up | down | filtered | pending | new | unsubmitted | submitted | <text>
 ./jujurdongo.py show <domain>        every column for one domain
 ./jujurdongo.py mark / unmark <d...> flag as submitted
-./jujurdongo.py md [mode]            rebuild links.md / links.txt / submission.txt
+./jujurdongo.py export [filter]      write links.md / links.txt / submission.txt (md = alias)
 ./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re] [-y]
 ./jujurdongo.py kw [...]             show | add | rm | re | test | save | reset
 ./jujurdongo.py deps | about
