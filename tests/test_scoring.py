@@ -78,3 +78,18 @@ def test_parse_kw_lines(line, ok):
 def test_parse_re_lines(line, ok):
     items, bad = j.parse_re(line)
     assert (not bad) == ok
+
+
+def test_score_parts_and_match_text():
+    s, hs, hw = j.score_parts("slotgacor88.com")
+    assert s == 3 * len(hs) + len(hw) and "slot" in hs and "gacor" in hs
+    assert j.match_text(["slot", "gacor"], ["88"]) == "strong: slot, gacor · weak: 88"
+    assert j.match_text([], ["88"]) == "weak: 88"
+    assert j.match_text([], []) == ""
+
+
+def test_new_row_records_score_and_match():
+    r = j.new_row("slotgacor.com")
+    assert int(r["score"]) >= 6 and r["match"].startswith("strong: ")
+    r = j.new_row("example.com")
+    assert r["score"] == "0" and r["match"] == ""

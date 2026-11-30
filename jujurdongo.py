@@ -25,7 +25,8 @@ WIB = timezone(timedelta(hours=7))
 
 COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserver",
         "registrar", "cert date", "tracking ids", "live status", "evidence link",
-        "archive link", "found at (WIB)", "submitted", "cluster id", "title", "cname"]
+        "archive link", "found at (WIB)", "submitted", "cluster id", "title", "cname",
+        "score", "match"]
 
 # session settings; CLI flags and `set` both write here
 S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
@@ -419,6 +420,8 @@ def new_row(domain, method="manual", **kw):
     r = {k: "" for k in COLS}
     r.update(domain=domain, **{"discovery method": method, "live status": "pending",
                                "found at (WIB)": now_wib()})
+    sc, strong, weak = score_parts(domain)
+    r.update(score=str(sc), match=match_text(strong, weak))
     for k, v in kw.items():
         r[k.replace("_", " ")] = v
     return r
@@ -1180,14 +1183,24 @@ def scoring():
     return _SCORE[key]
 
 
-def score(domain):
+def score_parts(domain):
+    """-> (score, strong hits, weak hits). a noise match zeroes everything"""
     strong, weak, noise, _ = scoring()
     if noise.search(domain):
-        return 0, []
-    hits = [m.group(0).lower() for m in strong.finditer(domain)]
-    s = 3 * len(hits)
-    w = [m.group(0).lower() for m in weak.finditer(domain)]
-    return s + len(w), hits + w
+        return 0, [], []
+    hs = [m.group(0).lower() for m in strong.finditer(domain)]
+    hw = [m.group(0).lower() for m in weak.finditer(domain)]
+    return 3 * len(hs) + len(hw), hs, hw
+
+
+def score(domain):
+    s, hs, hw = score_parts(domain)
+    return s, hs + hw
+
+
+def match_text(strong, weak):
+    """'strong: slot, gacor · weak: 88' (empty if nothing hit)"""
+    return " · ".join(f"{k}: {', '.join(v)}" for k, v in (("strong", strong), ("weak", weak)) if v)
 
 
 def cmd_kw(args):
