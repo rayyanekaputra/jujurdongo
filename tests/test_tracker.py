@@ -283,3 +283,18 @@ def test_export_has_score_and_match(iso):
     txt = out_file(iso, "links", ".txt").read_text()
     for t in (md, txt):
         assert "SCORE" in t.upper() and "MATCH" in t.upper() and "strong: slot, gacor" in t
+
+
+def test_score_filter():
+    a, b, z = row("a.com"), row("b.com"), row("z.com")
+    a.update(score="7", match="strong: slot, gacor · weak: 88")
+    b.update(score="3", match="strong: judi")
+    rs = [a, b, z]
+    pick = lambda q: [r["domain"] for r in rs if j.query_matches(r, j.parse_query(q))]
+    assert pick(["score>=6"]) == ["a.com"]
+    assert pick(["score>=3"]) == ["a.com", "b.com"]
+    assert pick(["score=3"]) == ["b.com"]
+    assert pick(["match=gacor"]) == ["a.com"]
+    assert pick(["score>=6", "OR", "match=judi"]) == ["a.com", "b.com"]
+    with pytest.raises(ValueError):
+        j.parse_query(["score>=x"])

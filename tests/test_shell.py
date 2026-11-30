@@ -267,3 +267,15 @@ def test_export_with_args_writes_right_away(sh, iso):
     _mode_rows()
     sh.dispatch("export up judi")
     assert sh.xmode is None and len(_exports(iso)) == 1
+
+
+def test_export_mode_score_filter():
+    a, b = row("a.com"), row("b.com")
+    a.update(score="7")
+    b.update(score="3")
+    j.save({"a.com": a, "b.com": b})
+    sh = j.Shell()
+    sh.xmode = []
+    sh.export_step("score>=6")
+    assert sh.xmode == ["score>=6"]
+    assert list(sh.x_rows(j.load())) == ["a.com"]

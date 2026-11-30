@@ -563,7 +563,12 @@ def parse_query(args):
                 cur = []
             need = True
             continue
-        if "=" in t:
+        if t.lower().startswith("score>="):
+            v = t[7:]
+            if not v.isdigit():
+                raise ValueError(f'"{t}" needs a number, e.g. score>=6')
+            cur.append(("score>=", v))
+        elif "=" in t:
             k, v = t.split("=", 1)
             col = key_col(k)
             if not v:
@@ -590,6 +595,10 @@ def term_matches(r, term):
         return len(p) > 1 and p[0] == "up" and p[1] in v.split(",")
     if col == "category":
         return r["category"].lower() == v.lower()
+    if col == "score>=":
+        return int(r["score"] or 0) >= int(v)
+    if col == "score":
+        return (r["score"] or "0") == v
     return v.lower() in r[col].lower()
 
 
@@ -658,6 +667,7 @@ def export_help():
     return f"""{EXPORT_FORMAT}
   only up                    only judi
   only up OR pending         cat=judi AND mc=200
+  score>=6                   match=gacor
   words: {' '.join(KEYWORDS[1:])} · or a category
   keys:  {' '.join(query_keys())}
   AND before OR · no operator = AND · md = export
@@ -674,7 +684,7 @@ def export_completions(words, text):
         return ["AND", "OR"]
     cats, codes = cats_codes(load().values())
     opts = ["only", *KEYWORDS[1:], *cats, *(f"cat={x}" for x in cats), *(f"mc={x}" for x in codes),
-            *(f"{k}=" for k in query_keys() if k not in ("mc", "cat"))]
+            "score>=", *(f"{k}=" for k in query_keys() if k not in ("mc", "cat"))]
     if prev and prev.lower() not in ("export", "md", "and", "or", "only"):
         opts += ["AND", "OR"]
     return opts
