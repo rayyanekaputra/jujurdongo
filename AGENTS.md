@@ -45,8 +45,8 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 All of `data/`, plus `links*.md`, `links*.txt` and `submission*.txt`, is **gitignored**: it's local data and generated output, never committed.
 
 Tracker columns (in order): `domain, category, discovery method, seed, ip, asn, nameserver, registrar,
-cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname`.
-`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty (future enrich/pivot stages).
+cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`.
+`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty (future enrich/pivot stages). `score` + `match` are set in `new_row()` via `score_parts()` / `match_text()` (`strong: slot, gacor · weak: 88`, regex hits show the matched text) from the patterns current at row creation; they're never rescored. Old trackers load with them blank.
 
 ## Running
 Use the project venv. System python has no `cryptography`. The venv was made by `uv` and has **no pip**:
@@ -83,7 +83,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - If httpx fails or times out, statuses are left unchanged.
   - If httpx is missing, it falls back to a basic urllib check.
 - The category is set to `judi` automatically when the page title matches gambling words. Otherwise it's left blank for a human.
-- **Export is manual:** `save()` only writes tracker.csv. `export` / `md` (`cmd_export`) writes links.md/txt + submission.txt from rows matching a query: `parse_query()` → OR-groups of AND terms (AND before OR, no operator = AND, `only` is filler, no parens/NOT). Terms: a keyword (`match_filter` words, else category) or `key=value` (`mc` = status code list, `cat` = category exact, any column = contains). No match or bad query → nothing written. `submission` mode still applies on top for submission.txt. Files are stamped via `export_paths()` (`with_name` on `LINKS_*`/`SUBMISSION`); `exported_files()` globs them for `clear tracker`. `pre_warnings()` / `post_warnings()` flag an empty tracker / nothing verified / which file came out empty. Hints: `export_completions()` (live cats/codes), `export_help()` for `help export`, tip/format lines after a plain CLI `export` or an error, argparse epilog.
+- **Export is manual:** `save()` only writes tracker.csv. `export` / `md` (`cmd_export`) writes links.md/txt + submission.txt from rows matching a query: `parse_query()` → OR-groups of AND terms (AND before OR, no operator = AND, `only` is filler, no parens/NOT). Terms: a keyword (`match_filter` words, else category) or `key=value` (`mc` = status code list, `cat` = category exact, `score>=N` / `score=N` numeric, any column = contains, e.g. `match=gacor`). No match or bad query → nothing written. `submission` mode still applies on top for submission.txt. Files are stamped via `export_paths()` (`with_name` on `LINKS_*`/`SUBMISSION`); `exported_files()` globs them for `clear tracker`. `pre_warnings()` / `post_warnings()` flag an empty tracker / nothing verified / which file came out empty. Hints: `export_completions()` (live cats/codes), `export_help()` for `help export`, tip/format lines after a plain CLI `export` or an error, argparse epilog.
 - **Export mode (shell):** `export` with no args → `Shell.xmode` (token list, `OR` tokens between groups, implicit AND). `dispatch()` routes to `export_step()` while it's set; prompt is `export (N)>`. `mode_block()` shows on entry and on `help` only, with rows **filter** (status words + `mc=<real codes>`), **category** (real categories from the tracker, kept apart from the built-in words, "or filter by any category you set yourself"), **combine** (`and` · `or`, AND is the default), **utilities** (`ls` `undo` `reset` `help`), **finish** (`go` · `q`), then **examples** (basic `up → go`, advanced `judi and mc=200 or pending → go`). Typeable words are bold, explanations dim. `help` adds an advanced `key=` row. `export_choices()` feeds tab completion. Several words on one line work (`and`/`only` are skipped). `ls` previews 5 rows via `print_rows()` (`ls all` shows every row). `go` refuses at 0 rows or a dangling `or`. `q` / Ctrl+C leave without writing. `export <args>` in the shell still runs the one-liner.
 - All data writes are atomic (temp file + `os.replace`). `LOCK` guards the files when CT runs in a thread.
 - **clear:** `CLEAR` maps targets to paths; asks via `confirm()` (`-y` skips). The shell refuses while the ct thread runs.
@@ -102,12 +102,11 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 - Still manual (rare): real httpx/Chrome screenshots, live CT logs, readline redraw. Use a scratchpad copy and `script -qec "... jujurdongo.py" /dev/null` for interactive mode.
 
 ## Not done yet (rough priority)
-1. **Next:** match strength/reason per domain. Record which keywords/regex hit (and their weight / a short description, e.g. `strong: gacor, slot` · `weak: 88`), keep it in the tracker and in exports, so it can be used as an export filter later
-2. Enrich: ASN, NS, registrar, tracking IDs (GA/GTM/FB pixel)
-3. Pivot: reverse IP, shared NS/tracking IDs → `cluster id`
-4. Archive links (e.g. web.archive.org save) and urlscan evidence
-5. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
-6. Export in the user's tracker submission format
-7. **Very end:** go beyond judol to any scam site (phishing, fake shops, investment fraud…): more keyword sets/categories, not just gambling
+1. **Next:** Enrich: ASN, NS, registrar, tracking IDs (GA/GTM/FB pixel)
+2. Pivot: reverse IP, shared NS/tracking IDs → `cluster id`
+3. Archive links (e.g. web.archive.org save) and urlscan evidence
+4. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
+5. Export in the user's tracker submission format
+6. **Very end:** go beyond judol to any scam site (phishing, fake shops, investment fraud…): more keyword sets/categories, not just gambling
 
 The user cares a lot about UX in the shell. For new interactive features, show an ASCII mockup of the output first and iterate on it before coding.

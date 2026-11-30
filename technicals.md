@@ -615,9 +615,11 @@ issuer names, urls and noise. use `parse_tile` for anything real.
 
 ## tracker columns
 
-`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname`
+`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`
 
 `asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty. they're for later stages.
+
+`score` and `match` are filled when a row is created (`verify` or `add`): the score from the current patterns, and which ones hit, e.g. `strong: slot, gacor · weak: 88`. they show in `show` and in links.md/txt. filter with `export score>=6` (or `score=3`, `match=gacor`).
 
 ## tests
 

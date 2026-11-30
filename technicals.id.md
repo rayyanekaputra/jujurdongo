@@ -559,9 +559,11 @@ curl -s https://www.gstatic.com/ct/log_list/v3/all_logs_list.json \
 
 ## kolom tracker
 
-`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname`
+`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`
 
 `asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` dan `cluster id` masih kosong. itu buat tahap berikutnya.
+
+`score` dan `match` diisi pas barisnya dibikin (`verify` atau `add`): skor dari pattern yang lagi dipakai, plus apa aja yang kena, misal `strong: slot, gacor · weak: 88`. muncul di `show` dan di links.md/txt. filter pakai `export score>=6` (atau `score=3`, `match=gacor`).
 
 ## tes
 
