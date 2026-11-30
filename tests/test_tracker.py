@@ -273,3 +273,13 @@ def test_no_warnings_when_verified(iso, capsys):
     j.cmd_export([])
     o = capsys.readouterr().out
     assert "empty" not in o and "pending" not in o
+
+
+def test_export_has_score_and_match(iso):
+    r = row("slotgacor.com", live_status="up 200")
+    r.update(score="6", match="strong: slot, gacor")
+    j.export({"slotgacor.com": r})
+    md = out_file(iso, "links", ".md").read_text()
+    txt = out_file(iso, "links", ".txt").read_text()
+    for t in (md, txt):
+        assert "SCORE" in t.upper() and "MATCH" in t.upper() and "strong: slot, gacor" in t

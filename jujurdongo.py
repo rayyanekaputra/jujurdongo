@@ -429,7 +429,8 @@ def new_row(domain, method="manual", **kw):
 
 # --- exports: links.md, links.txt, submission.txt ----------------------
 VIEW = [("domain", "DOMAIN"), ("category", "CATEGORY"), ("live status", "STATUS"),
-        ("title", "TITLE"), ("ip", "IP"), ("found at (WIB)", "FOUND AT (WIB)"),
+        ("score", "SCORE"), ("match", "MATCH"), ("title", "TITLE"),
+        ("ip", "IP"), ("found at (WIB)", "FOUND AT (WIB)"),
         ("submitted", "SUBMITTED")]
 
 
@@ -513,7 +514,7 @@ def export(rows, label="", stamp=None):
         md.append("| " + " | ".join(cell(r, k).replace("|", "\\|") for k, _ in VIEW) + " |")
     atomic_write(md_p, "\n".join(md) + "\n")
     # links.txt (same table, space aligned)
-    lim = {"title": 40, "live status": 32}
+    lim = {"title": 40, "live status": 32, "match": 40}
     table = [[h for _, h in VIEW]] + [[trunc(cell(r, k), lim.get(k, 999)) for k, _ in VIEW] for r in rs]
     w = [max(len(row[i]) for row in table) for i in range(len(VIEW))]
     txt = [stamp, summary(rows), ""]
