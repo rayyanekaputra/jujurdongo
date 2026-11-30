@@ -89,14 +89,14 @@ def test_save_escapes_strings(iso):
 
 def test_reset_all_backs_up(iso):
     write_toml(iso, "[ct]\nmin_score = 9\n")
-    (iso / "config/keywords.txt").write_text("3 only\n")
+    put(iso, "keywords/base.txt", "3 only\n")
     j.load_config()
     j.cmd_config(["reset", "-y"])
     assert j.CONF_TOML.read_text() == j.DEFAULT_TOML
     assert (iso / "config/config.toml.bak").read_text() == "[ct]\nmin_score = 9\n"
-    assert (iso / "config/keywords.txt.bak").read_text() == "3 only\n"
-    assert (iso / "config/keywords.txt").read_text() == j.kw_text()
-    assert (iso / "config/regex.txt").read_text() == j.re_text()
+    assert (iso / "config/keywords/base.txt.bak").read_text() == "3 only\n"
+    assert (iso / "config/keywords/base.txt").read_text() == j.kw_text()
+    assert (iso / "config/regex/base.txt").read_text() == j.re_text()
     assert j.S["min_score"] == 3
 
 
@@ -105,8 +105,8 @@ def test_reset_one_file(iso):
     j.load_config()
     j.cmd_config(["reset", "kw", "-y"])
     assert j.CONF_TOML.read_text() == "[ct]\nmin_score = 9\n"
-    assert (iso / "config/keywords.txt").exists()
-    assert not (iso / "config/regex.txt").exists()
+    assert (iso / "config/keywords/base.txt").exists()
+    assert not (iso / "config/regex/base.txt").exists()
 
 
 def test_reset_asks_and_can_cancel(iso, monkeypatch):
@@ -127,7 +127,7 @@ def test_reset_rejects_unknown_target(iso, capsys):
 
 def test_scoring_files_replace_defaults(iso):
     write_toml(iso, "")
-    (iso / "config/keywords.txt").write_text("3 zzz\n")
+    put(iso, "keywords/base.txt", "3 zzz\n")
     j.load_config()
     assert j.score("zzz.com")[0] == 3
     assert j.score("gacor.com")[0] == 0                  # defaults replaced, not merged
@@ -136,11 +136,11 @@ def test_scoring_files_replace_defaults(iso):
 
 def test_scoring_bad_lines_warn(iso):
     write_toml(iso, "")
-    (iso / "config/keywords.txt").write_text("3 ok\n2 bad\n")
-    (iso / "config/regex.txt").write_text("weak (unclosed\nstrong ^zz\\d\n")
+    put(iso, "keywords/base.txt", "3 ok\n2 bad\n")
+    put(iso, "regex/base.txt", "weak (unclosed\nstrong ^zz\\d\n")
     j.load_config()
-    assert lvls("keywords.txt") == ["ok", "warn"]
-    assert lvls("regex.txt") == ["ok", "warn"]
+    assert lvls("keywords/base.txt") == ["ok", "warn"]
+    assert lvls("regex/base.txt") == ["ok", "warn"]
     assert j.score("zz1-ok.com")[0] == 6
 
 
@@ -176,3 +176,50 @@ def test_config_box_lists_overrides(iso):
     j.load_config()
     box = j.config_box()
     assert "config check" in box and "min_score=5" in box
+
+
+def put(iso, rel, text):
+    f = iso / "config" / rel
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text)
+
+
+def test_scoring_folder_merges_files(iso):
+    write_toml(iso, "")
+    put(iso, "keywords/base.txt", "3 aaa\n1 bbb\n")
+    put(iso, "keywords/chatgpt.txt", "3 ccc\n3 aaa\n")      # dup of base: skipped
+    put(iso, "keywords/old.txt.off", "3 ddd\n")              # not *.txt: ignored
+    put(iso, "regex/base.txt", "strong ^zz\\d\n")
+    j.load_config()
+    assert j.KW == [(3, "aaa"), (1, "bbb"), (3, "ccc")]
+    assert j.FROM[(3, "ccc")] == "chatgpt.txt" and j.FROM[(3, "aaa")] == "base.txt"
+    assert lvls("keywords/chatgpt.txt") == ["ok"]
+    assert j.score("ddd.com")[0] == 0
+
+
+def test_old_single_files_move_into_folders(iso):
+    write_toml(iso, '[scoring]\nkeywords = "keywords.txt"\nregex = "regex.txt"\n')
+    put(iso, "keywords.txt", "3 zzz\n")
+    j.load_config()
+    assert (iso / "config/keywords/base.txt").read_text() == "3 zzz\n"
+    assert not (iso / "config/keywords.txt").exists()
+    assert j.score("zzz.com")[0] == 3
+
+
+def test_single_file_path_still_works(iso):
+    write_toml(iso, '[scoring]\nkeywords = "strict.txt"\n')
+    put(iso, "strict.txt", "3 qqq\n")
+    j.load_config()
+    assert j.KW == [(3, "qqq")]
+
+
+def test_kw_save_only_writes_base(iso):
+    write_toml(iso, "")
+    put(iso, "keywords/base.txt", "3 aaa\n")
+    put(iso, "keywords/chatgpt.txt", "3 ccc\n")
+    j.load_config()
+    j.cmd_kw(["add", "weak", "zzz"])
+    j.cmd_kw(["save"])
+    base = (iso / "config/keywords/base.txt").read_text()
+    assert "3 aaa" in base and "1 zzz" in base and "ccc" not in base
+    assert (iso / "config/keywords/chatgpt.txt").read_text() == "3 ccc\n"

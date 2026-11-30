@@ -2,7 +2,7 @@
 # plain words, matched as substrings, case-insensitive
 # you can override this in the script or reset it too
 #   override: `kw add/rm ...` then `kw save` in interactive mode, or --kw / --kw-weak
-#   reset:    `config reset kw` (old file backed up to config/keywords.txt.bak)
+#   reset:    `config reset kw` (old file backed up to base.txt.bak)
 
 3 gacor
 3 togel

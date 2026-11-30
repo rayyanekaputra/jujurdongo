@@ -38,8 +38,8 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 | path | isinya |
 |---|---|
 | `config/config.toml` | setting |
-| `config/keywords.txt` | keyword biasa plus bobotnya |
-| `config/regex.txt` | pola regex |
+| `config/keywords/*.txt` | keyword biasa plus bobotnya. satu file per batch, semua digabung |
+| `config/regex/*.txt` | pola regex, sama konsepnya |
 | `data/tracker.csv` | tracker, sumber kebenaran |
 | `data/candidates.csv` | hit dari ct, cuma ditambahin (append only) |
 | `data/state.json` | log ct mana dan berhenti di mana, biar bisa lanjut pas restart |

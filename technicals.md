@@ -38,8 +38,8 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | path | what |
 |---|---|
 | `config/config.toml` | settings |
-| `config/keywords.txt` | plain keywords with weights |
-| `config/regex.txt` | regex patterns |
+| `config/keywords/*.txt` | plain keywords with weights. one file per batch, all merged |
+| `config/regex/*.txt` | regex patterns, same idea |
 | `data/tracker.csv` | the tracker, source of truth |
 | `data/candidates.csv` | ct hits, append only |
 | `data/state.json` | which ct log and where it stopped, so restarts resume |

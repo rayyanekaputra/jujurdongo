@@ -110,8 +110,8 @@ TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "ba
              ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args", ("httpx", "verbose"): "verbose",
              ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex",
              ("output", "submission"): "submission"}
-S.update(keywords="keywords.txt", regex="regex.txt")
-DEFAULT_S.update(keywords="keywords.txt", regex="regex.txt")
+S.update(keywords="keywords", regex="regex")
+DEFAULT_S.update(keywords="keywords", regex="regex")
 SRC.update(keywords="default", regex="default")
 CHECK = []                               # (lvl, name, detail, hint) from the last load_config()
 
@@ -192,11 +192,11 @@ verbose = true                              # verify prints httpx command, per-d
 # verbose = false                           # just the result lines
 
 [scoring]
-keywords = "keywords.txt"
-# keywords = "keywords-strict.txt"          # swap in another set in config/
-# keywords = "/abs/path/shared-kw.txt"      # absolute path also works
+keywords = "keywords"                       # folder in config/: every *.txt in it is loaded + merged
+# keywords = "keywords-strict.txt"          # or a single file
+# keywords = "/abs/path/shared-kw"          # absolute path also works
 
-regex = "regex.txt"
+regex = "regex"                             # folder, same idea
 # regex = "regex-experimental.txt"
 
 [output]
@@ -301,15 +301,15 @@ def confirm(q, args):
 
 def config_box():
     sym = {"ok": c("✓", "green"), "dflt": c("·", "gray"), "warn": c("!", "yellow"), "fail": c("✗", "red")}
-    lines = []
+    lines, w = [], max([13] + [len(n) for _, n, _, _ in CHECK])
     for lvl, name, detail, hint in CHECK:
         col = {"ok": None, "dflt": "gray", "warn": "yellow", "fail": "red"}[lvl]
-        lines.append(f"{sym[lvl]} {name.ljust(13)} {c(detail, col) if col else detail}")
+        lines.append(f"{sym[lvl]} {name.ljust(w)} {c(detail, col) if col else detail}")
         if hint and lvl in ("warn", "fail"):
-            lines.append(" " * 16 + c("→ " + hint, "dim"))
+            lines.append(" " * (w + 3) + c("→ " + hint, "dim"))
     ov = [f"{k}={toml_val(S[k]).strip(chr(34))}" for k in DEFAULT_S
           if SRC.get(k) != "default" and S[k] != DEFAULT_S[k]]
-    lines.append(f"{sym['dflt']} {'overrides'.ljust(13)} {', '.join(ov) if ov else c('none', 'gray')}")
+    lines.append(f"{sym['dflt']} {'overrides'.ljust(w)} {', '.join(ov) if ov else c('none', 'gray')}")
     return box("config check", lines)
 
 
@@ -340,19 +340,20 @@ def cmd_config(args):
         what = rest or ["toml", "kw", "re"]
         if any(w not in ("toml", "kw", "re") for w in what):
             return err("usage: config reset [toml|kw|re …] [-y]")
-        files = {"toml": (CONF_TOML, lambda: DEFAULT_TOML), "kw": (conf_path(S["keywords"]), kw_text),
-                 "re": (conf_path(S["regex"]), re_text)}
+        files = {"toml": (CONF_TOML, lambda: DEFAULT_TOML), "kw": (base_file("keywords"), kw_text),
+                 "re": (base_file("regex"), re_text)}
         names = ", ".join(files[w][0].name for w in what)
         if not confirm(f"reset {names} to defaults? (backup → *.bak)", args):
             return out(c("  cancelled", "dim"))
         if "toml" in what:
             for k in TOML_KEYS.values():
                 S[k], SRC[k] = DEFAULT_S[k], "default"
-            files["kw"] = (conf_path(S["keywords"]), kw_text)   # paths may have changed back
-            files["re"] = (conf_path(S["regex"]), re_text)
+            files["kw"] = (base_file("keywords"), kw_text)   # paths may have changed back
+            files["re"] = (base_file("regex"), re_text)
         for w in what:
             p, make = files[w]
             backup(p)
+            p.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(p, make())
             out(f"  {c('✓', 'green')} reset {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p}")
         load_config()
@@ -1104,7 +1105,7 @@ LOG_LIST = "https://www.gstatic.com/ct/log_list/v3/all_logs_list.json"
 TILE = 256
 CAND_COLS = ["domain", "score", "keywords", "cert_ts_wib", "entry_index", "found_at_wib", "log"]
 
-# defaults for config/keywords.txt (weight 3 strong, 1 weak, 0 noise) and config/regex.txt
+# defaults for config/keywords/ (weight 3 strong, 1 weak, 0 noise) and config/regex/
 DEFAULT_KW = [(3, w) for w in ("gacor togel maxwin slot toto judi casino kasino poker sbobet scatter "
                                "jackpot pragmatic zeus olympus mahjong bandar taruhan").split()] + \
     [(1, w) for w in "4d win hoki spin bonus depo cuan".split()] + \
@@ -1127,7 +1128,7 @@ def kw_text(kw=None):
             "# plain words, matched as substrings, case-insensitive",
             "# you can override this in the script or reset it too",
             "#   override: `kw add/rm ...` then `kw save` in interactive mode, or --kw / --kw-weak",
-            "#   reset:    `config reset kw` (old file backed up to config/keywords.txt.bak)"]
+            "#   reset:    `config reset kw` (old file backed up to base.txt.bak)"]
     body = []
     for wt in (3, 1, 0):
         grp = [f"{wt} {w}" for x, w in kw if x == wt]
@@ -1142,7 +1143,7 @@ def re_text(rx=None):
             "# raw Python regex, case-insensitive. title = page title → category \"judi\"",
             "# you can override this in the script or reset it too",
             "#   override: `kw re <kind> <pattern>` then `kw save` in interactive mode",
-            "#   reset:    `config reset re` (old file backed up to config/regex.txt.bak)"]
+            "#   reset:    `config reset re` (old file backed up to base.txt.bak)"]
     body = []
     for k in KINDS:
         grp = [f"{k.ljust(6)} {p}" for x, p in rx if x == k]
@@ -1151,22 +1152,58 @@ def re_text(rx=None):
     return "\n".join(head + body) + "\n"
 
 
+FROM = {}                                      # (kind/weight, word/pattern) -> file it came from
+
+
+def scoring_path(key):
+    """config path for 'keywords'/'regex'. moves an old config/<key>.txt into config/<key>/base.txt once."""
+    p = conf_path(S[key])
+    legacy, folder = CONF / f"{key}.txt", CONF / key
+    if p in (legacy, folder):
+        if legacy.is_file() and not folder.exists():
+            folder.mkdir(parents=True)
+            legacy.rename(folder / "base.txt")
+        if folder.exists() or not legacy.exists():
+            return folder
+    return p
+
+
+def base_file(key):
+    """where kw save / config reset write: <folder>/base.txt, or the file itself"""
+    p = scoring_path(key)
+    return p if p.is_file() or p.suffix == ".txt" else p / "base.txt"
+
+
+def rule_label(f):
+    return str(f.relative_to(CONF)) if f.is_relative_to(CONF) else str(f)
+
+
 def load_scoring():
-    """config/keywords.txt + regex.txt -> KW, RX. a file present replaces its defaults."""
-    for name, path, parse, dflt, dst, src in (
-            ("keywords.txt", conf_path(S["keywords"]), parse_kw, DEFAULT_KW, KW, KW_SRC),
-            ("regex.txt", conf_path(S["regex"]), parse_re, DEFAULT_RE, RX, RX_SRC)):
-        label = path.name if path.parent == CONF else str(path)
-        if not path.exists():
+    """config/keywords/*.txt + config/regex/*.txt -> KW, RX (merged, deduped, sorted by name).
+    a single file also works. nothing there -> built-in defaults."""
+    FROM.clear()
+    for key, parse, dflt, dst, src in (("keywords", parse_kw, DEFAULT_KW, KW, KW_SRC),
+                                       ("regex", parse_re, DEFAULT_RE, RX, RX_SRC)):
+        path = scoring_path(key)
+        files = sorted(path.glob("*.txt")) if path.is_dir() else [path] if path.is_file() else []
+        if not files:
             dst[:] = dflt
             src[0] = "default"
-            CHECK.append(("dflt" if path.name == name and path.parent == CONF else "warn", label,
-                          "missing → defaults", f"config reset {name[:2] if name[0] == 'k' else 're'}"))
+            std = path == CONF / key
+            CHECK.append(("dflt" if std else "warn", rule_label(path) + ("/" if std else ""),
+                          "missing → defaults", f"config reset {'kw' if key[0] == 'k' else 're'}"))
             continue
-        items, bad = parse(path.read_text())
-        dst[:], src[0] = items, "file"
-        CHECK.append(("ok", label, f"ok ({len(items)} {'words' if name[0] == 'k' else 'patterns'})", ""))
-        CHECK.extend(("warn", label, b, "skipped") for b in bad)
+        merged = []
+        for f in files:
+            items, bad = parse(f.read_text())
+            new = [x for x in items if x not in merged]
+            merged += new
+            for x in new:
+                FROM[x] = f.name
+            label = rule_label(f)
+            CHECK.append(("ok", label, f"ok ({len(items)} {'words' if key[0] == 'k' else 'patterns'})", ""))
+            CHECK.extend(("warn", label, b, "skipped") for b in bad)
+        dst[:], src[0] = merged, "file"
     _VER[0] += 1
 
 
@@ -1292,10 +1329,14 @@ def cmd_kw(args):
             col = "green" if sc >= S["min_score"] else "gray"
             out(f"  {c(str(sc).rjust(2), col)}  {d.ljust(40)} {c(','.join(hits) or '—', 'bold')}")
     elif sub == "save":
-        atomic_write(conf_path(S["keywords"]), kw_text(KW))
-        atomic_write(conf_path(S["regex"]), re_text(RX))
+        kb, rb = base_file("keywords"), base_file("regex")
+        own = lambda x, b: FROM.get(x, b.name) == b.name      # entries from other files stay there
+        kb.parent.mkdir(parents=True, exist_ok=True)
+        rb.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(kb, kw_text([x for x in KW if own(x, kb)]))
+        atomic_write(rb, re_text([x for x in RX if own(x, rb)]))
         KW_SRC[0] = RX_SRC[0] = "file"
-        out(f"  {c('✓', 'green')} saved {S['keywords']} + {S['regex']} in config/")
+        out(f"  {c('✓', 'green')} saved {rule_label(kb)} + {rule_label(rb)} in config/")
     elif sub == "reset":
         cmd_config(["reset", "kw", "re"] + rest)
     elif sub == "rescore":
@@ -1909,7 +1950,7 @@ HELP = """  {adding}
     kw rm a b             remove words / patterns
     kw re weak <regex>    add a regex (strong | weak | noise | title)
     kw test <domain…>     score + which patterns hit
-    kw save · kw reset    write / restore config/keywords.txt + regex.txt
+    kw save · kw reset    write / restore config/keywords/base.txt + regex/base.txt
     kw rescore            fill score + match for tracker rows that have none
 
   clear [all|tracker|cands|state|shots] [-y]   delete local data (asks first)

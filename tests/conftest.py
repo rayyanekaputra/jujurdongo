@@ -21,6 +21,7 @@ def iso(tmp_path, monkeypatch):
     j.SRC.update({k: "default" for k in j.S})
     j.KW[:], j.RX[:] = list(j.DEFAULT_KW), list(j.DEFAULT_RE)
     j.KW_SRC[0] = j.RX_SRC[0] = "default"
+    j.FROM.clear()
     j._VER[0] += 1
     j._SCORE.clear()
     j._HX.clear()

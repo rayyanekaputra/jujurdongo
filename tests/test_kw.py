@@ -46,15 +46,15 @@ def test_reset(iso):
     j.cmd_kw(["add", "weak", "zzz"])
     j.cmd_kw(["save"])
     j.cmd_kw(["reset", "-y"])
-    assert (iso / "config/keywords.txt").read_text() == j.kw_text()
-    assert "zzz" in (iso / "config/keywords.txt.bak").read_text()
+    assert (iso / "config/keywords/base.txt").read_text() == j.kw_text()
+    assert "zzz" in (iso / "config/keywords/base.txt.bak").read_text()
     assert (1, "zzz") not in j.KW
 
 
 def test_config_save_also_saves_edited_kw(iso):
     j.cmd_kw(["add", "weak", "zzz"])
     j.cmd_config(["save"])
-    assert "1 zzz" in (iso / "config/keywords.txt").read_text()
+    assert "1 zzz" in (iso / "config/keywords/base.txt").read_text()
 
 
 def test_test_subcommand(capsys):

@@ -2,7 +2,7 @@
 # raw Python regex, case-insensitive. title = page title → category "judi"
 # you can override this in the script or reset it too
 #   override: `kw re <kind> <pattern>` then `kw save` in interactive mode
-#   reset:    `config reset re` (old file backed up to config/regex.txt.bak)
+#   reset:    `config reset re` (old file backed up to base.txt.bak)
 
 strong (?<![a-z])jp\d
 strong (?<![a-z])rtp

@@ -75,11 +75,11 @@ verbose = true                              # verify prints httpx command, per-d
 # verbose = false                           # just the result lines
 
 [scoring]
-keywords = "keywords.txt"
-# keywords = "keywords-strict.txt"          # swap in another set in config/
+keywords = "keywords"                       # folder in config/: every *.txt in it is loaded + merged
+# keywords = "keywords-strict.txt"          # or a single file
 # keywords = "/abs/path/shared-kw.txt"      # absolute path also works
 
-regex = "regex.txt"
+regex = "regex"                             # folder, same idea
 # regex = "regex-experimental.txt"
 
 [output]
