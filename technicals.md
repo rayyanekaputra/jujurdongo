@@ -619,7 +619,7 @@ issuer names, urls and noise. use `parse_tile` for anything real.
 
 `asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty. they're for later stages.
 
-`score` and `match` are filled when a row is created (`verify` or `add`): the score from the current patterns, and which ones hit, e.g. `strong: slot, gacor · weak: 88`. they show in `show` and in links.md/txt. filter with `export score>=6` (or `score=3`, `match=gacor`).
+`score` and `match` are filled when a row is created (`verify` or `add`): the score from the current patterns, and which ones hit, e.g. `strong: slot, gacor · weak: 88`. they show in `show` and in links.md/txt. filter with `export score>=6` (also `> < <= =`, spaces ok: `score > 2`), or `match=gacor`.
 
 ## tests
 

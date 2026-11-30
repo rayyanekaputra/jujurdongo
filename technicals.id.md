@@ -563,7 +563,7 @@ curl -s https://www.gstatic.com/ct/log_list/v3/all_logs_list.json \
 
 `asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` dan `cluster id` masih kosong. itu buat tahap berikutnya.
 
-`score` dan `match` diisi pas barisnya dibikin (`verify` atau `add`): skor dari pattern yang lagi dipakai, plus apa aja yang kena, misal `strong: slot, gacor · weak: 88`. muncul di `show` dan di links.md/txt. filter pakai `export score>=6` (atau `score=3`, `match=gacor`).
+`score` dan `match` diisi pas barisnya dibikin (`verify` atau `add`): skor dari pattern yang lagi dipakai, plus apa aja yang kena, misal `strong: slot, gacor · weak: 88`. muncul di `show` dan di links.md/txt. filter pakai `export score>=6` (bisa juga `> < <= =`, boleh pakai spasi: `score > 2`), atau `match=gacor`.
 
 ## tes
 

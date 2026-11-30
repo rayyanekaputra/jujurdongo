@@ -279,3 +279,13 @@ def test_export_mode_score_filter():
     sh.export_step("score>=6")
     assert sh.xmode == ["score>=6"]
     assert list(sh.x_rows(j.load())) == ["a.com"]
+
+
+def test_export_mode_spaced_score():
+    a = row("a.com")
+    a.update(score="7")
+    j.save({"a.com": a, "b.com": row("b.com")})
+    sh = j.Shell()
+    sh.xmode = []
+    sh.export_step("score > 2")
+    assert sh.xmode == ["score>2"] and list(sh.x_rows(j.load())) == ["a.com"]

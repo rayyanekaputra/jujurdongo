@@ -548,10 +548,19 @@ def key_col(k):
     raise ValueError(f'unknown key "{k}", try: {" ".join(query_keys())}')
 
 
+OPS = (">=", "<=", "=", ">", "<")
+OPS_RE = re.compile(r"\s*(>=|<=|=|>|<)\s*")
+
+
+def join_ops(words):
+    """['score', '>', '2'] -> ['score>2'] (spaces around operators are dropped)"""
+    return OPS_RE.sub(r"\1", " ".join(words)).split()
+
+
 def parse_query(args):
     """-> list of OR-groups, each a list of AND terms. raises ValueError on bad input"""
     groups, cur, need = [], [], False
-    for t in args:
+    for t in join_ops(args):
         u = t.upper()
         if t.lower() == "only":
             continue
@@ -563,17 +572,22 @@ def parse_query(args):
                 cur = []
             need = True
             continue
-        if t.lower().startswith("score>="):
-            v = t[7:]
-            if not v.isdigit():
-                raise ValueError(f'"{t}" needs a number, e.g. score>=6')
-            cur.append(("score>=", v))
-        elif "=" in t:
-            k, v = t.split("=", 1)
+        m = re.match(r"(.*?)(>=|<=|=|>|<)(.*)", t)
+        if m:
+            k, op, v = m.groups()
+            if not k:
+                raise ValueError(f'"{t}" needs a key before {op}, e.g. score{op}3')
             col = key_col(k)
-            if not v:
+            if col == "score":
+                if not v.isdigit():
+                    raise ValueError(f'"{t}" needs a number, e.g. score{op}6')
+                cur.append(("score" + op, v))
+            elif op != "=":
+                raise ValueError(f'"{op}" only works with score, e.g. score{op}6 · use {k}=… here')
+            elif not v:
                 raise ValueError(f'"{t}" needs a value, e.g. {k}=judi')
-            cur.append((col, v))
+            else:
+                cur.append((col, v))
         else:
             cur.append((None, t))
         need = False
@@ -595,10 +609,9 @@ def term_matches(r, term):
         return len(p) > 1 and p[0] == "up" and p[1] in v.split(",")
     if col == "category":
         return r["category"].lower() == v.lower()
-    if col == "score>=":
-        return int(r["score"] or 0) >= int(v)
-    if col == "score":
-        return (r["score"] or "0") == v
+    if col.startswith("score") and col[5:] in OPS:
+        s, n = int(r["score"] or 0), int(v)
+        return {">=": s >= n, "<=": s <= n, "=": s == n, ">": s > n, "<": s < n}[col[5:]]
     return v.lower() in r[col].lower()
 
 
@@ -667,7 +680,7 @@ def export_help():
     return f"""{EXPORT_FORMAT}
   only up                    only judi
   only up OR pending         cat=judi AND mc=200
-  score>=6                   match=gacor
+  score>=6  score > 2         match=gacor
   words: {' '.join(KEYWORDS[1:])} · or a category
   keys:  {' '.join(query_keys())}
   AND before OR · no operator = AND · md = export
@@ -2034,7 +2047,7 @@ class Shell:
             out(c("  (back to main prompt)", "dim"))
         else:
             new = list(self.xmode)
-            for w in words:
+            for w in join_ops(words):
                 if w.lower() == "and" or w.lower() == "only":
                     continue
                 new.append("OR" if w.lower() == "or" else w)

@@ -298,3 +298,23 @@ def test_score_filter():
     assert pick(["score>=6", "OR", "match=judi"]) == ["a.com", "b.com"]
     with pytest.raises(ValueError):
         j.parse_query(["score>=x"])
+
+
+@pytest.mark.parametrize("q, want", [
+    (["score>2"], ["a.com", "b.com"]), (["score", ">", "3"], ["a.com"]),
+    (["score", "=", "3"], ["b.com"]), (["score<=3"], ["b.com", "z.com"]),
+    (["score<", "3"], ["z.com"]), (["score", ">=7"], ["a.com"]),
+    (["cat", "=", "judi"], ["a.com"]),
+])
+def test_score_ops(q, want):
+    a, b, z = row("a.com"), row("b.com"), row("z.com")
+    a.update(score="7", category="judi")
+    b.update(score="3")
+    pick = [r["domain"] for r in (a, b, z) if j.query_matches(r, j.parse_query(q))]
+    assert pick == want
+
+
+@pytest.mark.parametrize("q", [["foo>2"], ["=3"], ["score>x"], ["cat>judi"], ["score", "="]])
+def test_operator_words_never_become_categories(q):
+    with pytest.raises(ValueError):
+        j.parse_query(q)
