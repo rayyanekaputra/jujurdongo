@@ -1,9 +1,16 @@
 import csv
+import re
 
 import pytest
 
 import jujurdongo as j
 from conftest import row
+
+
+def out_file(iso, stem, ext):
+    fs = sorted(iso.glob(f"{stem}-*{ext}"))
+    assert len(fs) == 1, fs
+    return fs[0]
 
 
 def rows(*rs):
@@ -27,14 +34,14 @@ def test_load_tolerates_missing_columns(iso):
 
 def test_save_does_not_export(iso):
     j.save(rows(row("a.com", live_status="up 200")))
-    assert not (iso / "links.md").exists() and not (iso / "submission.txt").exists()
+    assert not list(iso.glob("links*")) and not list(iso.glob("submission*"))
 
 
 def test_export_writes_all_three(iso, capsys):
     j.save(rows(row("a.com", live_status="up 200"), row("b.com", live_status="down")))
     j.cmd_export([])
-    assert (iso / "links.md").exists() and (iso / "links.txt").exists()
-    assert (iso / "submission.txt").read_text() == "a.com\n"
+    out_file(iso, "links", ".md"), out_file(iso, "links", ".txt")
+    assert out_file(iso, "submission", ".txt").read_text() == "a.com\n"
     o = capsys.readouterr().out
     assert "submit this to IMPHNEN" in o and "format:" in o and "tip:" in o
 
@@ -44,7 +51,7 @@ def test_filtered_export_has_no_tip(iso, capsys):
     j.cmd_export(["only", "up"])
     o = capsys.readouterr().out
     assert "exported 1 of 1" in o and "tip:" not in o
-    assert "filter: only up" in (iso / "links.md").read_text()
+    assert "filter: only up" in out_file(iso, "links", ".md").read_text()
 
 
 @pytest.mark.parametrize("mode, want", [
@@ -59,14 +66,14 @@ def test_submission_modes(mode, want):
 def test_submission_is_hostnames_only(iso):
     j.save(rows(row("m.situs.com", live_status="up 200")))
     j.cmd_export([])
-    for line in (iso / "submission.txt").read_text().splitlines():
+    for line in out_file(iso, "submission", ".txt").read_text().splitlines():
         assert "/" not in line and "?" not in line and j.clean(line) == line
 
 
 def test_links_md_escapes_pipes(iso):
     j.save(rows(row("a.com", title="x | y")))
     j.cmd_export([])
-    assert "x \\| y" in (iso / "links.md").read_text()
+    assert "x \\| y" in out_file(iso, "links", ".md").read_text()
 
 
 def test_ordered_unsubmitted_first_newest_first():
@@ -199,17 +206,70 @@ def test_export_bad_query_writes_nothing(iso, capsys):
     j.cmd_export(["mcc=200"])
     o = capsys.readouterr().out
     assert "unknown key" in o and "format:" in o and "tip:" in o
-    assert not (iso / "links.md").exists()
+    assert not list(iso.glob("links*"))
 
 
 def test_export_no_match_keeps_files(iso, capsys):
     j.save(rows(row("a.com", live_status="up 200")))
     j.cmd_export([])
-    before = (iso / "submission.txt").read_text()
+    before = out_file(iso, "submission", ".txt").read_text()
     j.cmd_export(["only", "down"])
     assert "nothing matches" in capsys.readouterr().out
-    assert (iso / "submission.txt").read_text() == before
+    assert out_file(iso, "submission", ".txt").read_text() == before
 
 
 def test_md_is_export_alias():
     assert j.COMMANDS["md"][0] is j.cmd_export is j.COMMANDS["export"][0]
+
+
+def test_stamped_names(iso):
+    j.save(rows(row("a.com", live_status="up 200")))
+    j.cmd_export([])
+    names = sorted(f.name for f in iso.iterdir() if f.is_file() and f.name != "tracker.csv")
+    assert len(names) == 3
+    assert re.match(r"^submission-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.txt$", names[2])
+    assert re.match(r"^links-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.md$", names[0])
+
+
+def test_same_stamp_overwrites(iso):
+    rs = rows(row("a.com", live_status="up 200"))
+    j.export(rs, stamp="2026-11-30_14-05")
+    j.export(rs, stamp="2026-11-30_14-05")
+    j.export(rs, stamp="2026-11-30_14-06")
+    assert len(list(iso.glob("submission-*.txt"))) == 2
+    assert (iso / "submission-2026-11-30_14-05.txt").read_text() == "a.com\n"
+
+
+def test_clear_tracker_removes_exports(iso):
+    j.save(rows(row("a.com", live_status="up 200")))
+    j.export(rows(row("a.com", live_status="up 200")), stamp="2026-11-30_14-05")
+    j.cmd_clear(["tracker", "-y"])
+    assert not list(iso.glob("links*")) and not list(iso.glob("submission*")) and not j.TRACKER.exists()
+
+
+def test_warn_tracker_empty_with_candidates(iso, capsys):
+    write_cands(("a.com", 5))
+    j.cmd_export([])
+    assert "tracker is empty — 1 CT candidates waiting. run verify" in capsys.readouterr().out
+
+
+def test_warn_nothing_up(iso, capsys):
+    j.save(rows(row("a.com"), row("b.com", live_status="down")))
+    j.cmd_export([])
+    o = capsys.readouterr().out
+    assert "submission.txt will be empty: 0 up hosts (1 pending, 1 down)" in o
+    assert re.search(r"submission-\S+\.txt is empty — no up hosts in this filter \(1 still pending", o)
+
+
+def test_warn_all_pending(iso, capsys):
+    j.save(rows(row("a.com"), row("b.com", live_status="up 200")))
+    j.cmd_export(["pending"])
+    o = capsys.readouterr().out
+    assert "1 of 1 exported rows are pending" in o and "will be empty" not in o
+
+
+def test_no_warnings_when_verified(iso, capsys):
+    j.save(rows(row("a.com", live_status="up 200")))
+    j.cmd_export([])
+    o = capsys.readouterr().out
+    assert "empty" not in o and "pending" not in o

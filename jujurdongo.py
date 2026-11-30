@@ -479,8 +479,26 @@ def submission_rows(rows, mode=None):
     return sorted({r["domain"] for r in rs})
 
 
-def export(rows, label=""):
-    """write links.md / links.txt / submission.txt from the given (already filtered) rows"""
+def stamped(path, stamp):
+    """links.md -> links-2026-11-30_14-05.md"""
+    return path.with_name(f"{path.stem}-{stamp}{path.suffix}")
+
+
+def export_paths(stamp=None):
+    stamp = stamp or datetime.now(WIB).strftime("%Y-%m-%d_%H-%M")
+    return stamped(LINKS_MD, stamp), stamped(LINKS_TXT, stamp), stamped(SUBMISSION, stamp)
+
+
+def exported_files():
+    """every stamped (and old unstamped) export file"""
+    return [f for base in (LINKS_MD, LINKS_TXT, SUBMISSION)
+            for f in base.parent.glob(f"{base.stem}*{base.suffix}") if f.is_file()]
+
+
+def export(rows, label="", stamp=None):
+    """write stamped links.md / links.txt / submission.txt from the given (already filtered) rows.
+    returns (paths, submission hostnames)"""
+    md_p, txt_p, sub_p = paths = export_paths(stamp)
     rs = ordered(rows)
     stamp = f"generated {now_wib()} WIB from data/tracker.csv" + (f" · filter: {label}" if label else "") + \
         " — don't edit by hand, run `jujurdongo.py export`"
@@ -490,18 +508,18 @@ def export(rows, label=""):
           "|" + "---|" * len(VIEW)]
     for r in rs:
         md.append("| " + " | ".join(cell(r, k).replace("|", "\\|") for k, _ in VIEW) + " |")
-    atomic_write(LINKS_MD, "\n".join(md) + "\n")
+    atomic_write(md_p, "\n".join(md) + "\n")
     # links.txt (same table, space aligned)
     lim = {"title": 40, "live status": 32}
     table = [[h for _, h in VIEW]] + [[trunc(cell(r, k), lim.get(k, 999)) for k, _ in VIEW] for r in rs]
     w = [max(len(row[i]) for row in table) for i in range(len(VIEW))]
     txt = [stamp, summary(rows), ""]
     txt += ["  ".join(v.ljust(w[i]) for i, v in enumerate(row)).rstrip() for row in table]
-    atomic_write(LINKS_TXT, "\n".join(txt) + "\n")
+    atomic_write(txt_p, "\n".join(txt) + "\n")
     # submission.txt (hostnames only)
     subs = submission_rows(rows)
-    atomic_write(SUBMISSION, "\n".join(subs) + ("\n" if subs else ""))
-    return subs
+    atomic_write(sub_p, "\n".join(subs) + ("\n" if subs else ""))
+    return paths, subs
 
 
 # --- export query: `only up AND judi`, `cat=judi OR mc=200` -----------
@@ -607,6 +625,51 @@ def export_completions(words, text):
     return opts
 
 
+def status_counts(rows):
+    st = [r["live status"] for r in rows]
+    return {"up": sum(x.startswith("up") for x in st), "pending": st.count("pending"),
+            "down": st.count("down"), "filtered": st.count("filtered")}
+
+
+def pre_warnings(allrows):
+    """before exporting: tracker empty / nothing verified yet"""
+    w = []
+    if not allrows:
+        n = len(pending())
+        w.append(f"tracker is empty — {n} CT candidates waiting. run verify first, then export" if n
+                 else "tracker is empty — add domains or run ct + verify first")
+        return w
+    k = status_counts(allrows.values())
+    if not k["up"]:
+        w.append(f"submission.txt will be empty: 0 up hosts ({k['pending']} pending, {k['down']} down). "
+                 "run verify (or recheck)")
+    return w
+
+
+def post_warnings(rows, paths, subs):
+    """after exporting: name each empty file and why"""
+    w, k = [], status_counts(rows.values())
+    if not subs:
+        why = f"no up hosts in this filter ({k['pending']} still pending → run verify)" if k["pending"] \
+            else f"no hosts match submission mode '{S['submission']}'"
+        w.append(f"{paths[2].name} is empty — {why}")
+    if rows and k["pending"] == len(rows):
+        w.append(f"{len(rows)} of {len(rows)} exported rows are pending (never verified) → run verify")
+    return w
+
+
+def print_export_result(rows, total, label, paths, subs):
+    out(f"  {c('✓', 'green')} exported {len(rows)} of {total} rows" + (f" ({label})" if label else ""))
+    w = max(len(p.name) for p in paths)
+    whats = ["markdown table", "plain table",
+             f"{c('← submit this to IMPHNEN', 'yellow')} · hostnames only, one per line "
+             f"({len(subs)}, mode {S['submission']})"]
+    for p, what in zip(paths, whats):
+        out(f"    {p.name.ljust(w)}  {what}")
+    for x in post_warnings(rows, paths, subs):
+        err(x)
+
+
 def cmd_export(args):
     try:
         q = parse_query(args)
@@ -615,21 +678,14 @@ def cmd_export(args):
         out(c(f"  format: {EXPORT_FORMAT}", "dim"))
         return out(c(f"  tip: {EXPORT_TIP}", "dim"))
     allrows = load()
+    for x in pre_warnings(allrows):
+        err(x)
     rows = {d: r for d, r in allrows.items() if query_matches(r, q)}
     label = " ".join(args)
     if not rows:
-        return out(c(f"  (nothing matches{': ' + label if label else ''}, files unchanged)", "dim"))
-    subs = export(rows, label)
-    out(f"  {c('✓', 'green')} exported {len(rows)} of {len(allrows)} rows" + (f" ({label})" if label else ""))
-    files = [("links.md", "markdown table", LINKS_MD), ("links.txt", "plain table", LINKS_TXT),
-             ("submission.txt", f"{c('← submit this to IMPHNEN', 'yellow')} · hostnames only, one per line "
-                                f"({len(subs)}, mode {S['submission']})", SUBMISSION)]
-    for name, what, path in files:
-        try:
-            path = "./" + str(path.relative_to(Path.cwd()))
-        except ValueError:
-            pass
-        out(f"    {name.ljust(15)} {what}   {c(path, 'dim')}")
+        return out(c(f"  (nothing matches{': ' + label if label else ''}, nothing written)", "dim"))
+    paths, subs = export(rows, label)
+    print_export_result(rows, len(allrows), label, paths, subs)
     if not args:
         out(c(f"  format: {EXPORT_FORMAT}", "dim"))
         out(c(f"  tip: {EXPORT_TIP}", "dim"))
@@ -1573,7 +1629,7 @@ def deps_box():
     return box("dependency check", lines)
 
 
-CLEAR = {"tracker": lambda: [TRACKER, LINKS_MD, LINKS_TXT, SUBMISSION], "cands": lambda: [CANDS],
+CLEAR = {"tracker": lambda: [TRACKER, *exported_files()], "cands": lambda: [CANDS],
          "state": lambda: [STATE], "shots": lambda: [SHOTS, *DATA.glob(".tmp-*")]}
 
 
@@ -1694,7 +1750,7 @@ HELP_CMD = {
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
     "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
     "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.",
-    "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + links.md/txt + submission.txt · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
+    "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + every exported links-*/submission-* file · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
 }
