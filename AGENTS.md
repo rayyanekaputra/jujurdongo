@@ -109,5 +109,6 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 4. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
 5. Export in the user's tracker submission format
 6. **Very end:** go beyond judol to any scam site (phishing, fake shops, investment fraud…): more keyword sets/categories, not just gambling
+7. **Far future idea:** an MCP server so cheap agents (Haiku, Gemma 2B, …) can generate keywords/regex in a loop: propose buzzwords, `kw test` them against real hits/noise, add the ones that work
 
 The user cares a lot about UX in the shell. For new interactive features, show an ASCII mockup of the output first and iterate on it before coding.
