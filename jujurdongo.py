@@ -3101,7 +3101,41 @@ def sum_kw(rows, top=20):
           " · strong red, weak yellow · low up% = maybe noise", "dim"))
 
 
-SUMMARIES = {"status": sum_status, "kw": sum_kw}
+def asn_name(asn):
+    """'AS13335 CLOUDFLARENET, US' -> 'CLOUDFLARENET'"""
+    p = asn.split(maxsplit=1)
+    return p[1].split(",")[0].split(" - ")[0].strip() if len(p) > 1 else ""
+
+
+def top_parts(cnt, n=5, col=None):
+    return [(f"{k} {v}",) + ((col,) if col else ()) for k, v in cnt.most_common(n)]
+
+
+def sum_infra(rows):
+    from collections import Counter
+    asn = Counter(asn_name(r["asn"]) for r in rows if r["asn"])
+    reg = Counter(r["registrar"].partition(" · ")[0] for r in rows if r["registrar"].partition(" · ")[0])
+    if not asn and not reg and not any(r["tracking ids"] for r in rows):
+        return out(c("  nothing enriched yet · run enrich", "dim"))
+    sline("asn", joined(top_parts(asn)) or c("—", "dim"))
+    sline("registrar", joined(top_parts(reg)) or c("—", "dim"))
+    age = Counter()
+    for r in rows:
+        try:
+            days = (today_wib() - datetime.strptime(r["registrar"].partition(" · ")[2].strip(), "%Y-%m-%d").date()).days
+        except ValueError:
+            days = None
+        age["unknown" if days is None else "<7d" if days < 7 else "<30d" if days < 30 else "older"] += 1
+    sline("age", joined([(f"{k} {age[k]}", *(("red", "bold") if k == "<7d" else ("red",) if k == "<30d" else ("dim",)
+                                            if k == "unknown" else ())) for k in ("<7d", "<30d", "older", "unknown")
+                         if age[k]]))
+    ids = Counter(t.strip() for r in rows for t in r["tracking ids"].split(",") if t.strip())
+    shared = [(f"{k} ×{v}", "bold") for k, v in ids.most_common() if v > 1][:6]
+    sline("tracking", joined(shared) + (c(f" · {len(ids)} ids, {len(shared)} shared", "dim") if shared else "")
+          if shared else c(f"{len(ids)} ids, none shared" if ids else "—", "dim"))
+
+
+SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra}
 
 
 def cmd_summary(args):

@@ -70,3 +70,24 @@ def test_kw_kind_empty(iso, capsys):
     track(row("a.com"))
     j.cmd_summary(["kw"])
     assert "kw rescore" in capsys.readouterr().out
+
+
+def test_infra_kind(iso, capsys, monkeypatch):
+    import datetime as dt
+    monkeypatch.setattr(j, "today_wib", lambda: dt.date(2026, 12, 1))
+    track(row("a.com", asn="AS13335 CLOUDFLARENET, US", registrar="NameSilo, LLC · 2026-11-28",
+              tracking_ids="GTM-AAA, G-BBB"),
+          row("b.com", asn="AS13335 CLOUDFLARENET, US", registrar="NameSilo, LLC · 2026-11-10", tracking_ids="GTM-AAA"),
+          row("c.com", asn="AS132203 TENCENT-NET-AP - Shenzhen, CN", registrar="Gname · 2020-01-01"),
+          row("d.com"))
+    j.cmd_summary(["infra"])
+    o = capsys.readouterr().out
+    assert "CLOUDFLARENET 2 · TENCENT-NET-AP 1" in o and "NameSilo, LLC 2 · Gname 1" in o
+    assert "<7d 1 · <30d 1 · older 1 · unknown 1" in o
+    assert "GTM-AAA ×2 · 2 ids, 1 shared" in o
+
+
+def test_infra_empty(iso, capsys):
+    track(row("a.com"))
+    j.cmd_summary(["infra"])
+    assert "run enrich" in capsys.readouterr().out
