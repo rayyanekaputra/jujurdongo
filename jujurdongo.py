@@ -2643,8 +2643,8 @@ class Shell:
     # screens
     def header(self):
         print(c(BANNER, "yellow", "bold"))
-        print("  " + c("workflow:", "dim") + " " + c("CT logs", "bold") + c(" (static-ct) → ", "dim")
-              + c("httpx", "bold") + c(" (projectdiscovery) → ", "dim") + c("links.md", "bold"))
+        print("  " + c("workflow:", "dim") + " " + c(" → ", "dim").join(
+            c(w, "bold") for w in ("find", "score", "verify", "enrich", "track", "export")))
         print()
         print(checked_line())
         print()
