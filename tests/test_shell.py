@@ -398,3 +398,10 @@ def test_export_inside_export_mode(sh, capsys):
         sh.dispatch(w)
         assert "youre in export mode, dongo" in capsys.readouterr().out
     assert sh.xmode == ["up"]                     # filter untouched, still in the mode
+
+
+def test_mode_block_country_top_only(iso):
+    j.save({d: row(d, title="x") for d in ("a.co.id", "b.co.id", "c.ph", "d.my")})
+    blk = j.mode_block(j.load())
+    line = next(l for l in blk.splitlines() if "country" in l and "=" in l)
+    assert "country=id (+2 more, tab to list) · country=none" in line and "country=ph" not in line

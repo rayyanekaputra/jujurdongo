@@ -814,7 +814,8 @@ def mode_block(allrows, advanced=False):
              f"    {lab('category')} " + (dot.join(b(w) for w in cats) + "      " +
                                          d("(or filter by any category you set yourself)") if cats
                                          else d("(none yet — filter by any category you set yourself)")),
-             f"    {lab('country')} " + (dot.join(b(f"country={x}") for x in ccs) + dot + b("country=none") + "   "
+             f"    {lab('country')} " + (b(f"country={ccs[0]}") + (d(f" (+{len(ccs) - 1} more, tab to list)")
+                                                                  if len(ccs) > 1 else "") + dot + b("country=none") + "   "
                                         + d("(who the site serves, from its title + tld · id,my = either)") if ccs else
                                         d("(no titles yet — run verify · country=id, country=none)")),
              f"    {lab('strength')} " + (c("score>=6", "red", "bold") + dot + c("score>=3", "yellow") + dot
