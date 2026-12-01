@@ -2645,7 +2645,7 @@ class Shell:
         print(c(BANNER, "yellow", "bold"))
         print("  " + c("workflow:", "dim") + " " + c(" → ", "dim").join(
             c(w, "yellow", "bold") + c(f" ({t})", "dim") for w, t in (
-                ("find", "CT logs · sycamore"), ("score", "keywords"), ("verify", "httpx"),
+                ("find", "sycamore CT logs"), ("score", "keywords"), ("verify", "httpx"),
                 ("enrich", "cymru/DoH/RDAP"), ("track", "tracker.csv"), ("export", "links.md"))))
         print()
         print(checked_line())
