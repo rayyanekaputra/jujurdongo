@@ -54,3 +54,19 @@ def test_nothing(iso, capsys):
 def test_stacked_bar_width():
     assert len(j.stacked_bar({"up": 1, "down": 999})) == 20
     assert len(j.stacked_bar({k: 1 for k in j.ST_ORDER})) == 20
+
+
+def test_kw_kind(iso, capsys):
+    track(row("a.com", live_status="up 200", match="strong: gacor, slot · weak: 88"),
+          row("b.com", live_status="down", match="strong: gacor"),
+          row("c.com", live_status="down", match="strong: toto"))
+    j.cmd_summary(["kw"])
+    o = capsys.readouterr().out
+    assert re.search(r"gacor +2 +1 +50%", o) and re.search(r"88 +1 +1 +100%", o) and re.search(r"toto +1 +0 +0%", o)
+    assert o.index("gacor") < o.index("toto") and "4 keywords" in o
+
+
+def test_kw_kind_empty(iso, capsys):
+    track(row("a.com"))
+    j.cmd_summary(["kw"])
+    assert "kw rescore" in capsys.readouterr().out

@@ -3079,7 +3079,29 @@ def sum_status(rows):
     out(c(f"  {tot} rows", "dim"))
 
 
-SUMMARIES = {"status": sum_status}
+def sum_kw(rows, top=20):
+    """per keyword: how many rows it pulled in and how many are up (low up% = noise candidate)"""
+    hits, up, kind = {}, {}, {}
+    for r in rows:
+        u = st_word(r["live status"]) == "up"
+        for w, k in match_words(r["match"]):
+            hits[w] = hits.get(w, 0) + 1
+            up[w] = up.get(w, 0) + u
+            kind.setdefault(w, k)
+    if not hits:
+        return out(c("  no keyword matches · kw rescore fills them", "dim"))
+    ww = max(7, *(len(w) for w in hits))
+    out(c(f"  {'KEYWORD'.ljust(ww)}   HITS    UP   UP%", "dim"))
+    for w in sorted(hits, key=lambda w: (-hits[w], w))[:top]:
+        pct = up[w] * 100 // hits[w]
+        out(f"  {c(w.ljust(ww), 'red' if kind[w] == 'strong' else 'yellow')}  {str(hits[w]).rjust(5)}  "
+            f"{str(up[w]).rjust(4)}  {c(f'{pct}%'.rjust(4), 'green' if pct >= 20 else 'dim' if pct < 5 else '')}")
+    more = len(hits) - top
+    out(c(f"  {len(hits)} keywords" + (f" (top {top} shown)" if more > 0 else "") +
+          " · strong red, weak yellow · low up% = maybe noise", "dim"))
+
+
+SUMMARIES = {"status": sum_status, "kw": sum_kw}
 
 
 def cmd_summary(args):
