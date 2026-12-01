@@ -436,3 +436,13 @@ def test_help_cmd_examples_get_colored(capsys, monkeypatch):
 def test_cli_epilog_has_filter_box():
     import jujurdongo as j
     assert "┌─ filter" in j.build_parser().epilog
+
+
+def test_checked_line_on_start(monkeypatch):
+    import jujurdongo as j
+    monkeypatch.setattr(j, "deps_check", lambda: [("ok", "python", "3.12", "")])
+    monkeypatch.setattr(j, "CHECK", [("ok", "config.toml", "loaded", "")])
+    t = j.ANSI_RE.sub("", j.checked_line())
+    assert t.strip() == "✓ deps checked · ✓ config checked · ✓ health checked · more in config"
+    monkeypatch.setattr(j, "CHECK", [("warn", "config.toml", "bad key", "")])
+    assert "! config warning" in j.ANSI_RE.sub("", j.checked_line())

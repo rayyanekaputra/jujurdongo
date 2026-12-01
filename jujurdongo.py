@@ -2435,6 +2435,19 @@ def box(title, lines):
     return "\n".join([top] + body + ["  └" + "─" * w + "┘"])
 
 
+def checked_line():
+    """start screen: one line instead of the deps + config check boxes, details in config mode"""
+    dl = [x[0] for x in deps_check()]
+    cl = [x[0] for x in CHECK]
+    def mark(lvls, name):
+        lv = "fail" if "fail" in lvls else "warn" if "warn" in lvls else "ok"
+        sym, col = {"ok": ("✓", "green"), "warn": ("!", "yellow"), "fail": ("✗", "red")}[lv]
+        return c(sym, col) + " " + (f"{name} checked" if lv == "ok" else c(f"{name} {'problem' if lv == 'fail' else 'warning'}", col))
+    health = dl + [x[0] for x in problems()]
+    return ("  " + c(" · ", "dim").join([mark(dl, "deps"), mark(cl, "config"), mark(health, "health")])
+            + c(" · more in ", "dim") + c("config", "bold"))
+
+
 def deps_box():
     sym = {"ok": c("✓", "green"), "warn": c("⚠", "yellow"), "fail": c("✗", "red"), "opt": c("·", "gray")}
     lines = []
@@ -2633,8 +2646,7 @@ class Shell:
         print("  " + c("workflow:", "dim") + " " + c("CT logs", "bold") + c(" (static-ct) → ", "dim")
               + c("httpx", "bold") + c(" (projectdiscovery) → ", "dim") + c("links.md", "bold"))
         print()
-        print(deps_box())
-        print(config_box())
+        print(checked_line())
         print()
         self.status_line()
         print()
@@ -2724,6 +2736,8 @@ class Shell:
         if args:
             return cmd_config(args)
         self.cmode = dict(S)
+        out(deps_box())
+        out(config_box())
         out(health_box())
         out(cmode_block())
 
