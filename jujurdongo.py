@@ -549,7 +549,7 @@ def new_row(domain, method="manual", **kw):
 
 
 # --- exports: links.md, links.txt, submission.txt ----------------------
-VIEW = [("domain", "DOMAIN"), ("category", "CATEGORY"), ("live status", "STATUS"),
+VIEW = [("domain", "DOMAIN"), ("country", "COUNTRY"), ("category", "CATEGORY"), ("live status", "STATUS"),
         ("score", "SCORE"), ("match", "MATCH"), ("title", "TITLE"),
         ("ip", "IP"), ("found at (WIB)", "FOUND AT (WIB)"),
         ("submitted", "SUBMITTED")]
@@ -581,6 +581,8 @@ def summary(rows, colored=False):
 
 
 def cell(r, k):
+    if k == "country":
+        return country(r)
     v = r[k]
     return "yes" if k == "submitted" and v else v
 
@@ -760,10 +762,20 @@ def cats_codes(rows):
     return cats, codes
 
 
+def countries(rows):
+    """country codes present in these rows, most rows first (ties split: ID/MY counts for both)"""
+    n = {}
+    for r in rows:
+        for x in country(r).lower().split("/") if country(r) else []:
+            n[x] = n.get(x, 0) + 1
+    return sorted(n, key=lambda x: (-n[x], x))
+
+
 def export_choices(rows):
     """filter words worth offering in export mode (block + tab completion)"""
     cats, codes = cats_codes(rows)
-    return [*KEYWORDS[1:], *cats, *(f"mc={x}" for x in codes)]
+    return [*KEYWORDS[1:], *cats, *(f"mc={x}" for x in codes),
+            *(f"country={x}" for x in countries(rows)), "country=none"]
 
 
 MODE_WORDS = ["ls", "undo", "reset", "or", "go", "q", "help"]
@@ -772,6 +784,7 @@ MODE_WORDS = ["ls", "undo", "reset", "or", "go", "q", "help"]
 def mode_block(allrows, advanced=False):
     rs = list(allrows.values())
     cats, codes = cats_codes(rs)
+    ccs = countries(rs)
     b = lambda w: c(w, "bold")
     d = lambda w: c(w, "dim")
     dot = d(" · ")
@@ -783,6 +796,9 @@ def mode_block(allrows, advanced=False):
              f"    {lab('category')} " + (dot.join(b(w) for w in cats) + "      " +
                                          d("(or filter by any category you set yourself)") if cats
                                          else d("(none yet — filter by any category you set yourself)")),
+             f"    {lab('country')} " + (dot.join(b(f"country={x}") for x in ccs) + dot + b("country=none") + "   "
+                                        + d("(who the site serves, from its title + tld · id,my = either)") if ccs else
+                                        d("(no titles yet — run verify · country=id, country=none)")),
              f"    {lab('strength')} " + (c("score>=6", "red", "bold") + dot + c("score>=3", "yellow") + dot
                                          + b("score=N") + dot + b(f"match={top_keyword(rs)}") + "   "
                                          + d("(score = strong +3, weak +1 · match = which keyword hit)")
@@ -821,11 +837,12 @@ def export_help():
   only up                    only judi
   only up OR pending         cat=judi AND mc=200
   score>=6  score > 2         match=gacor
+  country=id  country=id,my  country=none   (who the site serves: title + tld)
   words: {' '.join(KEYWORDS[1:])} · or a category
   keys:  {' '.join(query_keys())}
   AND before OR · no operator = AND · md = export
   type just `export` for export mode (step by step)
-  in your tracker: cat = {', '.join(cats) or '—'} · mc = {', '.join(codes) or '—'}
+  in your tracker: cat = {', '.join(cats) or '—'} · mc = {', '.join(codes) or '—'} · country = {', '.join(countries(rows)) or '—'}
   writes: links.md (markdown table) · links.txt (plain table)
           submission.txt (← submit this to IMPHNEN, hostnames only, one per line)"""
 
@@ -835,8 +852,10 @@ def export_completions(words, text):
     prev = words[-1] if len(words) > 1 else ""
     if prev and prev.lower() not in ("export", "md", "only", "and", "or") and not text:
         return ["AND", "OR"]
-    cats, codes = cats_codes(load().values())
+    allrows = load().values()
+    cats, codes = cats_codes(allrows)
     opts = ["only", *KEYWORDS[1:], *cats, *(f"cat={x}" for x in cats), *(f"mc={x}" for x in codes),
+            *(f"country={x}" for x in countries(allrows)), "country=none",
             "score>=", *(f"{k}=" for k in query_keys() if k not in ("mc", "cat"))]
     if prev and prev.lower() not in ("export", "md", "and", "or", "only"):
         opts += ["AND", "OR"]
@@ -1765,7 +1784,10 @@ def cmd_kw(args):
         for d in split_domains(" ".join(rest)) or rest:
             sc, hits = score(d)
             col = "green" if sc >= S["min_score"] else "gray"
-            out(f"  {c(str(sc).rjust(2), col)}  {d.ljust(40)} {c(','.join(hits) or '—', 'bold')}")
+            tracked = load().get(clean(d))
+            cc = country(tracked or new_row(clean(d)))
+            out(f"  {c(str(sc).rjust(2), col)}  {d.ljust(40)} {c(','.join(hits) or '—', 'bold')}"
+                + c(f"  country {cc or '·'}" + ("" if tracked else " (tld only, not tracked)"), "dim"))
     elif sub == "save":
         kb, rb = base_file("keywords"), base_file("regex")
         own = lambda x, b: FROM.get(x, b.name) == b.name      # entries from other files stay there
@@ -2201,21 +2223,40 @@ def infra_cell(r, w):
     return c(" · ", "dim").join(c(t, k) if k else t for t, k in parts), len(txt)
 
 
+def country_cell(r):
+    """7 cols: 'ID', 'ID/MY', gray '·' when nothing voted"""
+    v = country(r)
+    return (c(v, "bold") + " " * (7 - len(v))) if v else c("·".ljust(7), "gray")
+
+
+def country_why(r):
+    """'ID  (title: terpercaya, gacor · tld .id)' for show"""
+    v = country(r)
+    if not v:
+        return c("—", "dim") + c("  (no title rule or country tld matched)", "dim")
+    parts = []
+    for k, why in sorted(country_votes(r).items()):
+        tld = [x for x in why if x.startswith(".") and x == "." + k and x not in (r.get("title") or "").lower()]
+        words = list(dict.fromkeys(x for x in why if x not in tld))
+        parts.append(f"{k}: " + ", ".join(words + [f"tld {x}" for x in tld]))
+    return c(v, "bold") + c(f"  ({' · '.join(parts)})", "dim")
+
+
 def print_rows(rows):
     tw = shutil.get_terminal_size((120, 20)).columns
     dw = min(max(6, *(len(r["domain"]) for r in rows)), 45)
     sw = min(max(6, *(len(r["live status"]) for r in rows)), 28)
     kw = min(max(8, *(len(", ".join(x for x, _ in match_words(r["match"])) or "—") for r in rows)), 24)
     iw = min(max(5, *(len(" · ".join(t for t, _ in infra_parts(r)) or "—") for r in rows)), 32)
-    title_room = max(0, tw - dw - sw - kw - iw - 47)
-    out(c(f"    {'STATUS'.ljust(sw)}  SCORE  {'DOMAIN'.ljust(dw)}  {'KEYWORDS'.ljust(kw)}  {'IP'.ljust(15)}  "
+    title_room = max(0, tw - dw - sw - kw - iw - 56)
+    out(c(f"    {'STATUS'.ljust(sw)}  SCORE  {'DOMAIN'.ljust(dw)}  COUNTRY  {'KEYWORDS'.ljust(kw)}  {'IP'.ljust(15)}  "
           f"{'INFRA'.ljust(iw)}  {'TITLE' if title_room > 5 else ''}".rstrip(), "dim"))
     for r in rows:
         mark = c("✓", "green") if r["submitted"] else " "
         kc, kn = kw_cell(r["match"], kw)
         ic, inn = infra_cell(r, iw)
         line = (f"  {mark} {color_status(trunc(r['live status'], sw).ljust(sw))}  {color_score(r['score'], 5)}  "
-                f"{trunc(r['domain'], dw).ljust(dw)}  {kc}{' ' * (kw - kn)}  {c(r['ip'].ljust(15), 'dim')}  {ic}{' ' * (iw - inn)}  "
+                f"{trunc(r['domain'], dw).ljust(dw)}  {country_cell(r)}  {kc}{' ' * (kw - kn)}  {c(r['ip'].ljust(15), 'dim')}  {ic}{' ' * (iw - inn)}  "
                 f"{trunc(r['title'], title_room) if title_room > 5 else ''}")
         out(line.rstrip())
 
@@ -2237,6 +2278,7 @@ def cmd_show(args):
                 age = domain_age(v)
                 val += f"  {c(f'({age[0]} old)', age[1])}" if age else ""
             out(f"  │ {c(k.ljust(16), 'dim')} {val}")
+        out(f"  │ {c('country'.ljust(16), 'dim')} {country_why(r)}")
         out(c("  └─", "bold"))
 
 
@@ -2928,7 +2970,8 @@ def build_parser():
                                         "  ./jujurdongo.py export only up\n"
                                         "  ./jujurdongo.py export only judi\n"
                                         "  ./jujurdongo.py export cat=judi AND mc=200\n"
-                                        "  ./jujurdongo.py export only up OR pending")
+                                        "  ./jujurdongo.py export only up OR pending\n"
+                                        "  ./jujurdongo.py export up AND score>3 AND country=id")
     ap.add_argument("cmd", nargs="?", help=", ".join(COMMANDS))
     ap.add_argument("args", nargs="*")
     ap.add_argument("--no-color", action="store_true")

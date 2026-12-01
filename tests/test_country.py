@@ -143,3 +143,69 @@ def test_filter_country_quoted_and_combined(rows):
     rows[0]["live status"] = "up 200"
     assert names(j.filter_rows(rows, ["up", "and", 'country="id"'])) == ["a.com"]
     assert names(j.filter_rows(rows, ["country", "=", "id", "or", "country=none"])) == ["a.com", "c.com", "d.co.id", "e.com"]
+
+
+# --- where you see it --------------------------------------------------
+def test_ls_country_column(capsys):
+    j.save({"a.com": row("a.com", live_status="up 200", title="Situs Terpercaya"),
+            "b.com": row("b.com", live_status="up 200", title="Just a moment...")})
+    j.cmd_ls([])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[3] == "COUNTRY"
+    by = {d: ln for ln in lines[1:] for d in ("a.com", "b.com") if f" {d} " in ln}
+    assert by["a.com"].split("a.com", 1)[1].split()[0] == "ID"
+    assert by["b.com"].split("b.com", 1)[1].split()[0] == "·"
+
+
+def test_ls_filter_country(capsys):
+    j.save({"a.com": row("a.com", live_status="up 200", score="6", title="Situs Terpercaya"),
+            "b.com": row("b.com", live_status="up 200", score="6", title="Percuma Malaysia"),
+            "c.com": row("c.com", live_status="down", score="6", title="Situs Terpercaya")})
+    j.cmd_ls(["up", "and", "score>3", "and", "country=id"])
+    o = capsys.readouterr().out
+    assert "a.com" in o and "b.com" not in o and "c.com" not in o
+
+
+def test_show_country_why(capsys):
+    j.save({"x.co.id": row("x.co.id", title="Situs Terpercaya Gampang Rp 10rb")})
+    j.cmd_show(["x.co.id"])
+    ln = next(l for l in capsys.readouterr().out.splitlines() if "│ country" in l)
+    assert "ID" in ln and "terpercaya" in ln and "rp" in ln and "tld .id" in ln
+
+
+def test_show_country_blank(capsys):
+    j.save({"x.com": row("x.com")})
+    j.cmd_show(["x.com"])
+    assert "no title rule" in capsys.readouterr().out
+
+
+def test_export_has_country_column(iso):
+    rows = {"a.com": row("a.com", live_status="up 200", title="Situs Terpercaya")}
+    (md, txt, _), _ = j.export(rows, stamp="t")
+    assert "| domain | country |" in md.read_text()
+    assert "| a.com | ID |" in md.read_text()
+    assert "COUNTRY" in txt.read_text() and " ID " in txt.read_text()
+
+
+def test_mode_block_country_row():
+    rows = {"a.com": row("a.com", title="Situs Terpercaya"), "b.com": row("b.com", title="สล็อต")}
+    b = j.mode_block(rows)
+    ln = next(l for l in b.splitlines() if l.strip().startswith("country"))
+    assert "country=id" in ln and "country=th" in ln and "country=none" in ln
+
+
+def test_mode_block_country_hint_without_titles():
+    b = j.mode_block({"a.com": row("a.com")})
+    assert "no titles yet" in next(l for l in b.splitlines() if l.strip().startswith("country"))
+
+
+def test_completion_and_help_offer_country(monkeypatch):
+    j.save({"a.com": row("a.com", title="Situs Terpercaya")})
+    assert "country=id" in j.export_completions(["export"], "")
+    assert "country=none" in j.export_choices(j.load().values())
+    assert "country=id,my" in j.export_help() and "country = id" in j.export_help()
+
+
+def test_kw_test_shows_country(capsys):
+    j.cmd_kw(["test", "gacor.co.id"])
+    assert "country ID (tld only" in capsys.readouterr().out

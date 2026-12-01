@@ -380,7 +380,7 @@ def test_ls_shows_keywords(capsys):
     by = {d: next(l for l in lines if d in l) for d in ("slotgacor.com", "togel.net", "old.org")}
     assert "slot, gacor, 88" in by["slotgacor.com"] and "strong" not in by["slotgacor.com"]
     assert "togel" in by["togel.net"].split("togel.net", 1)[1]
-    assert re.search(r"old\.org +—", by["old.org"])
+    assert re.search(r"old\.org +· +—", by["old.org"])
 
 
 def test_kw_cell_truncates():
@@ -397,7 +397,7 @@ def test_ls_header(capsys):
     _scored()
     j.cmd_ls([])
     head = capsys.readouterr().out.splitlines()[0].split()
-    assert head[:5] == ["STATUS", "SCORE", "DOMAIN", "KEYWORDS", "IP"]
+    assert head[:6] == ["STATUS", "SCORE", "DOMAIN", "COUNTRY", "KEYWORDS", "IP"]
 
 
 def test_ls_infra_column(capsys, monkeypatch):
@@ -410,7 +410,7 @@ def test_ls_infra_column(capsys, monkeypatch):
             "c.com": row("c.com", live_status="down")})
     j.cmd_ls([])
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].split()[5] == "INFRA"
+    assert lines[0].split()[6] == "INFRA"
     by = {d: ln for ln in lines[1:] for d in ("a.com", "b.com", "c.com") if f" {d} " in ln}
     assert "TENCENT · NameSilo · 4d" in by["a.com"]
     assert "CLOUDFLARE · MarkMonitor · 12y" in by["b.com"]
