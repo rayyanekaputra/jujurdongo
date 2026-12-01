@@ -38,6 +38,8 @@ files get a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit 
 
 after each verify, live rows get asn, nameservers, registrar + creation date and tracking ids (ga/gtm/fb pixel) filled in. all from free sources (team cymru, dns-over-https, rdap), no api keys. `enrich` redoes the blanks by hand, `show <domain>` shows them, and you can filter on them: `ls asn=tencent`.
 
+`ls` and the exported tables also have a country column: who the site is aimed at (not where it's hosted), guessed from the page title and a country tld (`.id`, `.th`…). filter on it: `ls up and score>3 and country=id`. rules are in `config/country/`, one `<cc> <regex>` per line, same drop-a-`.txt` idea.
+
 ## rules
 
 dont sign up, deposit, log in, or download apks on target sites. dont open them in a browser either, everything goes through httpx.

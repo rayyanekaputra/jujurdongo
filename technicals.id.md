@@ -23,11 +23,11 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py add <domain...>      tambah + verify manual (url juga boleh, nanti dibersihin)
 ./jujurdongo.py recheck [filter]     verify ulang domain di tracker, misal recheck down and score>=6
 ./jujurdongo.py enrich [all] [filter] isi asn, nameserver, registrar (jalan otomatis habis verify juga)
-./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor, keyword yang kena, dan infra (asn · registrar · umur domain) ikut tampil
+./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor, country, keyword yang kena, dan infra (asn · registrar · umur domain) ikut tampil
 ./jujurdongo.py show <domain>        semua kolom buat satu domain
 ./jujurdongo.py mark / unmark <d...> tandain udah disubmit
 ./jujurdongo.py export [filter]      tulis links-*.md/.txt + submission-*.txt yang distempel (md = alias)
-./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re] [-y]
+./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re|country] [-y]
 ./jujurdongo.py kw [...]             show | add | rm | re | test | save | reset
 ./jujurdongo.py deps | about
 ./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   hapus data lokal (config/ aman)
@@ -42,6 +42,7 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 | `config/config.toml` | setting |
 | `config/keywords/*.txt` | keyword biasa plus bobotnya. satu file per batch, semua digabung |
 | `config/regex/*.txt` | pola regex, sama konsepnya |
+| `config/country/*.txt` | aturan negara `<cc> <regex>` buat judul halaman, sama konsepnya |
 | `data/tracker.csv` | tracker, sumber kebenaran |
 | `data/candidates.csv` | hit dari ct, cuma ditambahin (append only) |
 | `data/state.json` | log ct mana dan berhenti di mana, biar bisa lanjut pas restart |
@@ -72,6 +73,17 @@ yang belakangan menang: default bawaan, terus `config.toml`, terus flag cli, ter
 - `--kw`, `--kw-weak` dan `--kw-file` nambahin ekstra buat satu kali jalan.
 - ganti pola nggak bikin kandidat lama diskor ulang.
 - false positive yang udah ketahuan: `hototools.jp` (toto), `slot-manager.com`, subdomain dev `.rtp.`, `*.chatgpt.site` (sloth).
+
+## country
+
+situsnya **ditujukan** ke negara mana, bukan hostingnya di mana atau siapa yang jalanin. situs judol di server kamboja yang judulnya "situs gacor terpercaya" ya buat orang indonesia.
+
+- aturannya di `config/country/*.txt` (`[scoring] country`), digabung kayak keywords/regex. `base.txt` yang buat diedit (`config reset country`), `chatgpt.txt` list gede hasil generate (udah dibersihin: nggak ada kata inggris umum, nggak ada kata yang dipakai id sama my barengan).
+- tiap baris `<cc> <regex>`, dicocokin ke judul halaman, nggak peduli huruf besar kecil. satu **baris** yang kena = satu vote, mau berapa kata pun yang kena di baris itu. jadi negara yang listnya lebih panjang nggak otomatis menang.
+- tld negara nambah satu vote (`co.id` dihitung `.id`). tld yang dipakai kayak tld umum (`.io .co .me .tv .cc .ai .gg …`) nggak dihitung.
+- vote terbanyak menang. kalau seri tampil dua-duanya (`ID/MY`), dan `country=id` maupun `country=my` sama-sama kena. nggak ada vote = `·`.
+- dihitung tiap kali ditampilin (`country()`), nggak disimpan di tracker. jadi ngedit aturan langsung ngaruh ke semua baris, dan baris langsung dapet country begitu verify udah ngambil judulnya.
+- filter: `country=id`, `country=id,my` (salah satu), `country=none`. tampil di `ls`, tabel export, `show <domain>` (plus kata apa aja yang nge-vote) dan `kw test`.
 
 ## detail ct
 

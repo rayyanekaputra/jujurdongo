@@ -23,11 +23,11 @@ it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptogra
 ./jujurdongo.py add <domain...>      add + verify by hand (urls are fine, they get cleaned)
 ./jujurdongo.py recheck [filter]     re-verify tracked domains, e.g. recheck down and score>=6
 ./jujurdongo.py enrich [all] [filter] fill asn, nameserver, registrar (runs after verify too)
-./jujurdongo.py ls [filter]          same filters as export (up, score>=6, match=gacor, judi or pending…) or <text>; shows the score, which keywords hit, and infra (asn · registrar · domain age)
+./jujurdongo.py ls [filter]          same filters as export (up, score>=6, match=gacor, judi or pending…) or <text>; shows the score, country, which keywords hit, and infra (asn · registrar · domain age)
 ./jujurdongo.py show <domain>        every column for one domain
 ./jujurdongo.py mark / unmark <d...> flag as submitted
 ./jujurdongo.py export [filter]      write stamped links-*.md/.txt + submission-*.txt (md = alias)
-./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re] [-y]
+./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re|country] [-y]
 ./jujurdongo.py kw [...]             show | add | rm | re | test | save | reset
 ./jujurdongo.py deps | about
 ./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   delete local data (config/ kept)
@@ -42,6 +42,7 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | `config/config.toml` | settings |
 | `config/keywords/*.txt` | plain keywords with weights. one file per batch, all merged |
 | `config/regex/*.txt` | regex patterns, same idea |
+| `config/country/*.txt` | country rules `<cc> <regex>` on the page title, same idea |
 | `data/tracker.csv` | the tracker, source of truth |
 | `data/candidates.csv` | ct hits, append only |
 | `data/state.json` | which ct log and where it stopped, so restarts resume |
@@ -72,6 +73,17 @@ later ones win: built-in defaults, then `config.toml`, then cli flags, then `set
 - `--kw`, `--kw-weak` and `--kw-file` add extras for one run.
 - changing patterns doesn't rescore old candidates.
 - known false positives: `hototools.jp` (toto), `slot-manager.com`, `.rtp.` dev subdomains, `*.chatgpt.site` (sloth).
+
+## country
+
+who a site is **aimed at**, not where it's hosted or who runs it. a judol site on a cambodian server with "situs gacor terpercaya" in the title is for indonesians.
+
+- rules live in `config/country/*.txt` (`[scoring] country`), merged like keywords/regex. `base.txt` is the editable one (`config reset country`), `chatgpt.txt` is the big generated list (cleaned: no generic english words, nothing shared between id and my).
+- each line is `<cc> <regex>`, matched case-insensitively on the page title. a matching **line** is one vote, no matter how many words in it hit, so a country with a longer list doesn't win just by being longer.
+- a country-code tld adds one vote (`co.id` counts as `.id`). tlds used as generic ones (`.io .co .me .tv .cc .ai .gg …`) don't.
+- most votes wins. a tie shows both (`ID/MY`) and `country=id` and `country=my` both match it. no votes = `·`.
+- computed every time it's shown (`country()`), not stored in the tracker. so editing a rule changes every row straight away, and a row gets its country as soon as verify has fetched a title.
+- filter: `country=id`, `country=id,my` (either), `country=none`. shown in `ls`, the export tables, `show <domain>` (with which words voted) and `kw test`.
 
 ## ct details
 
