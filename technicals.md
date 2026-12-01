@@ -91,6 +91,7 @@ who a site is **aimed at**, not where its hosted or who runs it. a judol site on
 - `backfill` (default 4 tiles) is only used on the very first run. after that it resumes from `data/state.json`. `--from-tip` jumps to the end of the log.
 - names it has already seen are kept in memory only, capped at 2m. `candidates.csv` handles dedupe across restarts.
 - a candidate counts as pending if its in `candidates.csv`, scores at least `min_score`, and isnt in the tracker yet.
+- `verify` puts all of them in the tracker as `pending` first, then runs httpx in batches of 200. stop it midway and the rest stay `pending` in the tracker: the next `verify` (or `run`) picks those up too, after the new ones. `pending` shows them as a second count.
 
 the full walkthrough of how jujurdongo turns a certificate transparency log into a list of domains: what a ct log is,
 what sycamore is, how to query one with curl, and exactly how the binary tiles get parsed. every example

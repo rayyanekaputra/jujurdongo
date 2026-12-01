@@ -434,3 +434,33 @@ def test_show_registrar_has_age(capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "registrar        NameSilo, LLC · 2026-11-27  (4d old)" in out
     assert "registrar        PANDI-7\n" in out
+
+
+def test_verify_resumes_stuck_rows(iso, monkeypatch, capsys):
+    """a stopped verify leaves rows at 'pending' in the tracker; the next verify picks them up, new ones first"""
+    j.save(rows(row("old2.com", found_at_wib="2026-11-29 12:00"), row("old1.com", found_at_wib="2026-11-29 09:00"),
+                row("done.com", live_status="up 200")))
+    write_cands(("new.com", 3))
+    seen = []
+    monkeypatch.setattr(j, "verify_domains", lambda doms, quiet=False: seen.extend(doms))
+    j.cmd_verify([])
+    assert seen == ["new.com", "old1.com", "old2.com"]
+    assert "1 new + 2 left from last time" in capsys.readouterr().out
+
+
+def test_verify_stuck_only(iso, monkeypatch):
+    j.save(rows(row("old.com")))
+    seen = []
+    monkeypatch.setattr(j, "verify_domains", lambda doms, quiet=False: seen.extend(doms))
+    j.cmd_verify([])
+    assert seen == ["old.com"]
+
+
+def test_pending_shows_stuck_count(iso, capsys):
+    j.save(rows(row("old.com"), row("x.com", live_status="down")))
+    j.cmd_pending([])
+    assert "1 in tracker still pending · verify picks them up" in capsys.readouterr().out
+    write_cands(("new.com", 3))
+    j.cmd_pending([])
+    o = capsys.readouterr().out
+    assert "1 pending" in o and "1 in tracker still pending" in o

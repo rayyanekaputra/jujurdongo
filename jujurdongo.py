@@ -2053,30 +2053,46 @@ def pending():
     return sorted(cs, key=lambda r: -int(r["score"]))
 
 
+def stuck(rows=None):
+    """tracker rows still at 'pending' (a verify that was stopped midway), oldest first"""
+    rows = load() if rows is None else rows
+    return sorted((d for d, r in rows.items() if r["live status"] == "pending"),
+                  key=lambda d: rows[d]["found at (WIB)"])
+
+
 def cmd_pending(args):
-    cs = pending()
+    cs, left = pending(), len(stuck())
     if not cs:
-        return out(c("  no pending candidates", "dim"))
+        out(c("  no pending candidates", "dim"))
+        if left:
+            out(c(f"  {left} in tracker still pending · verify picks them up", "dim"))
+        return
     n = int(args[0]) if args and args[0].isdigit() else 30
     for r in cs[:n]:
         s = int(r["score"])
         out(f"  {c(str(s).rjust(2), 'red' if s >= 6 else 'yellow', 'bold')}  {r['domain'].ljust(45)} "
             f"{c(r['keywords'], 'bold')}  {c(r['cert_ts_wib'], 'dim')}")
     out(c(f"  {len(cs)} pending" + (f" (showing {n})" if len(cs) > n else ""), "dim"))
+    if left:
+        out(c(f"  {left} in tracker still pending · verify picks them up", "dim"))
 
 
 def cmd_verify(args, batch=200):
     cs = pending()
-    if not cs:
-        return out(c("  no pending candidates", "dim"))
     with LOCK:
         rows = load()
+        old = stuck(rows)                 # left over from a stopped verify
         for r in cs:
             rows[r["domain"]] = new_row(r["domain"], "ct", seed=r["keywords"],
                                         cert_date=r["cert_ts_wib"],
                                         **{"found at (WIB)": r["cert_ts_wib"]})
-        save(rows)
-    doms = [r["domain"] for r in cs]
+        if cs:
+            save(rows)
+    doms = list(dict.fromkeys([r["domain"] for r in cs] + old))   # new first
+    if not doms:
+        return out(c("  no pending candidates", "dim"))
+    if old:
+        out(c(f"  verify: {len(cs)} new + {len(old)} left from last time", "dim"))
     for i in range(0, len(doms), batch):
         verify_domains(doms[i:i + batch])
 
@@ -2094,7 +2110,7 @@ def cmd_run(args):
     try:
         while t.is_alive():
             time.sleep(S["verify_every"])
-            if pending():
+            if pending() or stuck():
                 cmd_verify([])
             out(c(f"  [run] ct at {ct.pos:,}/{ct.size:,} · {ct.names:,} names · {ct.hits} hits · "
                   f"{summary(load())}", "dim"))
