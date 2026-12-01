@@ -424,3 +424,13 @@ def test_infra_age_red_under_30_days(monkeypatch):
     assert j.infra_parts(row("a.com", registrar="X · 2026-10-01"))[-1] == ("61d", "dim")
     assert j.infra_parts(row("a.com", registrar="PANDI-7")) == [("PANDI-7", None)]
     assert j.infra_parts(row("a.com")) == []
+
+
+def test_show_registrar_has_age(capsys, monkeypatch):
+    from datetime import datetime
+    monkeypatch.setattr(j, "today_wib", lambda: datetime(2026, 12, 1).date())
+    j.save({"a.com": row("a.com", registrar="NameSilo, LLC · 2026-11-27"), "b.com": row("b.com", registrar="PANDI-7")})
+    j.cmd_show(["a.com", "b.com"])
+    out = capsys.readouterr().out
+    assert "registrar        NameSilo, LLC · 2026-11-27  (4d old)" in out
+    assert "registrar        PANDI-7\n" in out

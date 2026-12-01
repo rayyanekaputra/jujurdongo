@@ -2081,15 +2081,21 @@ def infra_parts(r):
     if len(a) > 1:
         name = a[1].split("-")[0]
         parts.append(((name[:-3] if name.endswith("NET") and len(name) > 6 else name)[:12], None))
-    reg, _, date = r["registrar"].partition(" · ")
+    reg = r["registrar"].partition(" · ")[0]
     if reg:
         parts.append((reg.split()[0].rstrip(",.")[:12], None))
+    age = domain_age(r["registrar"])
+    return parts + [age] if age else parts
+
+
+def domain_age(registrar):
+    """'NameSilo · 2026-11-27' -> ('4d', 'red') from the rdap creation date (red under 30 days), or None"""
     try:
-        days = (today_wib() - datetime.strptime(date.strip(), "%Y-%m-%d").date()).days
-        parts.append((f"{days // 365}y" if days >= 365 else f"{max(days, 0)}d", "red" if days < 30 else "dim"))
+        made = datetime.strptime(registrar.partition(" · ")[2].strip(), "%Y-%m-%d").date()
     except ValueError:
-        pass
-    return parts
+        return None
+    days = (today_wib() - made).days
+    return (f"{days // 365}y" if days >= 365 else f"{max(days, 0)}d", "red" if days < 30 else "dim")
 
 
 def infra_cell(r, w):
@@ -2134,6 +2140,9 @@ def cmd_show(args):
             v = r[k]
             val = (color_status(v) if k == "live status" else color_score(v, 1) if k == "score" and v
                    else color_match(v) if k == "match" else v if v else c("—", "dim"))
+            if k == "registrar" and v:
+                age = domain_age(v)
+                val += f"  {c(f'({age[0]} old)', age[1])}" if age else ""
             out(f"  │ {c(k.ljust(16), 'dim')} {val}")
         out(c("  └─", "bold"))
 
