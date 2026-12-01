@@ -191,7 +191,7 @@ def test_mode_block_country_row():
     rows = {"a.com": row("a.com", title="Situs Terpercaya"), "b.com": row("b.com", title="สล็อต")}
     b = j.mode_block(rows)
     ln = next(l for l in b.splitlines() if l.strip().startswith("country"))
-    assert "country=id (+1 more, tab to list)" in ln and "country=th" not in ln and "country=none" in ln
+    assert "country=id (+1 more · help or tab to list)" in ln and "country=th" not in ln and "country=none" in ln
 
 
 def test_mode_block_country_hint_without_titles():
