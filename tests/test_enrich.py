@@ -1,4 +1,6 @@
-"""enrich: asn (team cymru). network is always faked"""
+"""enrich: asn (team cymru), ns (doh). network is always faked"""
+import urllib.parse
+
 import pytest
 
 import jujurdongo as j
@@ -21,6 +23,27 @@ def cymru(monkeypatch):
         return CYMRU_OUT
     monkeypatch.setattr(j, "cymru_raw", fake)
     return calls
+
+
+NS = {"a.com": ["ns2.dnsowl.com.", "ns1.dnsowl.com."], "b.com": ["kim.ns.cloudflare.com."]}
+
+
+@pytest.fixture(autouse=True)
+def doh(monkeypatch):
+    """fake DoH json api: NS table above, NOERROR with no answer for everything else"""
+    asked = []
+
+    def fake(url, accept="application/json"):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        name = q["name"][0]
+        asked.append(name)
+        if name == "boom.com":
+            raise OSError("dns down")
+        ans = [{"name": name, "type": 5, "data": "cname.x."}] + \
+              [{"name": name, "type": 2, "data": d} for d in NS.get(name, [])]
+        return {"Status": 0, "Answer": ans} if name in NS else {"Status": 0}
+    monkeypatch.setattr(j, "net_json", fake)
+    return asked
 
 
 def track(**rows):
@@ -49,7 +72,7 @@ def test_enrich_fills_asn_in_one_query(cymru, capsys):
 
 
 def test_enrich_skips_filled_unless_redo(cymru):
-    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD")})
+    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD", nameserver="ns.old")})
     assert j.enrich(["a.com"]) is None and cymru == []
     j.enrich(["a.com"], redo=True)
     assert j.load()["a.com"]["asn"] == "AS13335 CLOUDFLARENET, US"
@@ -66,7 +89,7 @@ def test_cymru_down_leaves_blank(monkeypatch, capsys):
 
 
 def test_cmd_enrich_filter_and_all(cymru, capsys):
-    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD"),
+    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD", nameserver="ns.old"),
              "b.com": dict(live_status="up 200", ip="43.153.88.12")})
     j.cmd_enrich(["b.com"])
     assert cymru == [["43.153.88.12"]]
@@ -87,3 +110,32 @@ def test_verify_runs_enrich_when_on(monkeypatch):
     j.S["enrich"] = True
     j.verify_domains(["a.com"], quiet=True)
     assert seen == [["a.com"]]
+
+
+def test_doh_ns_walks_up_and_caches(doh):
+    cache = {}
+    assert j.doh_ns("m.www.a.com", cache) == "ns1.dnsowl.com,ns2.dnsowl.com"
+    assert doh == ["m.www.a.com", "www.a.com", "a.com"]
+    assert j.doh_ns("x.a.com", cache) == "ns1.dnsowl.com,ns2.dnsowl.com"
+    assert doh[3:] == ["x.a.com"]                       # a.com came from the cache
+    assert j.doh_ns("nothing.org") == ""                # never asks the bare tld
+    assert "org" not in doh
+
+
+def test_enrich_fills_ns(cymru, capsys):
+    track(**{"www.a.com": dict(live_status="up 200"), "b.com": dict(live_status="not-found 404"),
+             "c.net": dict(live_status="up 200")})
+    j.enrich(["www.a.com", "b.com", "c.net"])
+    rows = j.load()
+    assert rows["www.a.com"]["nameserver"] == "ns1.dnsowl.com,ns2.dnsowl.com"
+    assert rows["b.com"]["nameserver"] == "kim.ns.cloudflare.com"
+    assert rows["c.net"]["nameserver"] == ""
+    assert "asn 0/3 · nameserver 2/3" in capsys.readouterr().out
+
+
+def test_doh_down_gives_up_after_three(cymru, doh, capsys):
+    track(**{f"{i}.boom.com": dict(live_status="up 200") for i in range(5)})
+    j.enrich([f"{i}.boom.com" for i in range(5)])
+    out = capsys.readouterr().out
+    assert "doh unreachable (dns down) · ns left blank" in out
+    assert len(doh) == 6                                # 3 rows × (sub, then boom.com) then stop

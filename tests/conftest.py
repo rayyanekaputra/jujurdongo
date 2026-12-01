@@ -29,6 +29,7 @@ def iso(tmp_path, monkeypatch):
     j.SHELL_ACTIVE[0] = None
     j.S["enrich"] = False                        # verify tests don't enrich; test_enrich turns it on
     monkeypatch.setattr(j, "cymru_raw", _no_net)  # no network: enrich tests patch these themselves
+    monkeypatch.setattr(j, "net_json", _no_net)
     return tmp_path
 
 

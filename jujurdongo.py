@@ -7,7 +7,7 @@ finds judol (online gambling) domains: CT logs -> keyword scoring -> httpx verif
   ./jujurdongo.py <cmd> [...]     run one command, see ./jujurdongo.py -h
 """
 import argparse, csv, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time
-import ssl, urllib.request, urllib.error
+import ssl, urllib.request, urllib.error, urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -33,7 +33,7 @@ S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout"
      "httpx_args": "", "httpx": "", "submission": "up", "min_score": 3,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
      "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": True,
-     "enrich": True, "enrich_timeout": 10}
+     "enrich": True, "enrich_timeout": 10, "doh": "https://cloudflare-dns.com/dns-query"}
 
 csv.field_size_limit(16 * 1024 * 1024)
 LOCK = threading.RLock()   # guards tracker + candidates when ct runs in a thread
@@ -127,6 +127,7 @@ TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "ba
              ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args", ("httpx", "verbose"): "verbose",
              ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex",
              ("enrich", "auto"): "enrich", ("enrich", "timeout"): "enrich_timeout",
+             ("enrich", "doh"): "doh",
              ("output", "submission"): "submission"}
 S.update(keywords="keywords", regex="regex")
 DEFAULT_S.update(keywords="keywords", regex="regex")
@@ -218,11 +219,14 @@ regex = "regex"                             # folder, same idea
 # regex = "regex-experimental.txt"
 
 [enrich]
-auto = true                                 # after each verify: asn (team cymru), free, no key
+auto = true                                 # after each verify: asn (team cymru), ns (doh). free, no key
 # auto = false                              # only when you type `enrich`
 
 timeout = 10                                # seconds per lookup
 # timeout = 30                              # slow network
+
+doh = "https://cloudflare-dns.com/dns-query"  # nameservers via DNS-over-HTTPS (json api)
+# doh = "https://dns.google/resolve"
 
 [output]
 submission = "up"                           # only live hosts in submission.txt
@@ -1198,9 +1202,9 @@ def cmd_recheck(args):
     verify_domains(doms)
 
 
-# --- enrich: free sources only (team cymru whois) -----------------------
+# --- enrich: free sources only (team cymru whois, DoH) ------------------
 CYMRU = ("whois.cymru.com", 43)
-ENRICH_COLS = ("asn",)
+ENRICH_COLS = ("asn", "nameserver")
 
 
 def first_ip(v):
@@ -1247,6 +1251,48 @@ def enrich_asn(todo, got, redo):
             vlog(f"[enrich] {d}  no asn for {ip}")
 
 
+def net_json(url, accept="application/json"):
+    req = urllib.request.Request(url, headers={"User-Agent": f"jujurdongo/{VERSION}", "Accept": accept})
+    with urllib.request.urlopen(req, timeout=S["enrich_timeout"]) as r:
+        return json.loads(r.read())
+
+
+def doh_ns(domain, cache=None):
+    """NS via DoH json. subdomains usually have none, so walk up to the registrable part"""
+    cache = {} if cache is None else cache
+    parts = domain.split(".")
+    for i in range(len(parts) - 1):
+        name = ".".join(parts[i:])
+        if name not in cache:
+            q = urllib.parse.urlencode({"name": name, "type": "NS"})
+            d = net_json(f"{S['doh']}?{q}", "application/dns-json")
+            cache[name] = ",".join(sorted({a["data"].rstrip(".").lower() for a in d.get("Answer") or []
+                                           if a.get("type") == 2}))
+        if cache[name]:
+            return cache[name]
+    return ""
+
+
+def enrich_ns(todo, got, redo, sp):
+    cache, fails = {}, 0
+    for r in todo:
+        d = r["domain"]
+        if r["nameserver"] and not redo:
+            continue
+        sp.msg = f"enriching · ns {d}"
+        try:
+            ns = doh_ns(d, cache)
+        except (OSError, ValueError) as e:
+            fails += 1
+            vlog(f"[enrich] {d}  ns lookup failed ({e})")
+            if fails >= 3 and not any("nameserver" in g for g in got.values()):
+                return err(f"enrich: doh unreachable ({e}) · ns left blank")
+            continue
+        if ns:
+            got[d]["nameserver"] = ns
+        vlog(f"[enrich] {d}  ns {ns or '-'}")
+
+
 def enrich(doms, redo=False, quiet=False):
     """fill blank enrich columns for answered rows -> {domain: fields}. None if nothing to do"""
     with LOCK:
@@ -1257,8 +1303,9 @@ def enrich(doms, redo=False, quiet=False):
     if not todo:
         return None
     got = {r["domain"]: {} for r in todo}
-    with Spinner(f"enriching {len(todo)} row{'s' * (len(todo) > 1)}…"):
+    with Spinner(f"enriching {len(todo)} row{'s' * (len(todo) > 1)}…") as sp:
         enrich_asn(todo, got, redo)
+        enrich_ns(todo, got, redo, sp)
     with LOCK:
         rows = load()
         for d, f in got.items():
@@ -2109,7 +2156,7 @@ HELP = """  {adding}
     pending [N]           list CT candidates not yet verified
     verify                httpx on all pending
     recheck [filter]      re-verify tracked domains, e.g. recheck down
-    enrich [filter]       fill asn (free lookups) · enrich all redoes filled rows
+    enrich [filter]       fill asn + ns (free lookups) · enrich all redoes filled rows
 
   {tracker}
     ls [filter]           up | down | new | score>=6 | match=gacor | <text> (same as export)
@@ -2152,7 +2199,7 @@ HELP_CMD = {
     "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server [+ ss/mc/ms/proxy settings]",
     "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
-    "enrich": "enrich [all] [filter]\n  fills asn for rows that answered (team cymru whois, free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
+    "enrich": "enrich [all] [filter]\n  fills asn + nameserver for rows that answered (team cymru whois, DoH; free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
     "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
@@ -2616,7 +2663,7 @@ COMMANDS = {
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
-    "enrich": (cmd_enrich, "fill asn for answered rows [filter] (enrich all = redo filled)"),
+    "enrich": (cmd_enrich, "fill asn + ns for answered rows [filter] (enrich all = redo filled)"),
     "export": (cmd_export, "write links.md / links.txt / submission.txt [only up | cat=judi AND mc=200]"),
     "md": (cmd_export, "alias of export"),
     "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots] [-y]"),
