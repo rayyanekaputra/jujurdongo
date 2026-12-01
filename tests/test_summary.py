@@ -100,3 +100,26 @@ def test_country_kind(iso, capsys):
     o = capsys.readouterr().out
     assert re.search(r"none +4 ", o) and re.search(r"id +1 ", o)
     assert o.index("none, top titles") < o.index("×2  Login") < o.index("×1  Welcome")
+
+
+def test_ct_kind(iso, capsys):
+    import csv
+    from datetime import datetime, timedelta
+    now = datetime.now(j.WIB)
+    j.DATA.mkdir(exist_ok=True)
+    with open(j.CANDS, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=j.CAND_COLS)
+        w.writeheader()
+        for i, (d, s, ago) in enumerate([("a.com", 6, 1), ("b.com", 3, 1), ("c.com", 1, 2), ("d.com", 3, 30)]):
+            w.writerow({"domain": d, "score": s, "keywords": "k", "cert_ts_wib": "", "entry_index": i, "log": "x",
+                        "found_at_wib": (now - timedelta(hours=ago)).strftime("%Y-%m-%d %H:%M")})
+    track(row("a.com"))
+    j.cmd_summary(["ct"])
+    o = capsys.readouterr().out
+    assert "candidates 4 · ≥min_score 3 · in tracker 1" in o
+    assert re.search(r"last 24h +.* · 3 · peak 2/h", o)
+
+
+def test_ct_kind_empty(iso, capsys):
+    j.cmd_summary(["ct"])
+    assert "ct start" in capsys.readouterr().out

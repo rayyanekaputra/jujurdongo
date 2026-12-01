@@ -3150,7 +3150,40 @@ def sum_country(rows):
             out(f"    {c(f'×{v}'.rjust(5), 'yellow')}  {trunc(t, 70)}")
 
 
-SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra, "country": sum_country}
+SPARK = "▁▂▃▄▅▆▇█"
+
+
+def sum_ct(rows):
+    """candidates.csv over time (ignores the filter: candidates arent tracker rows)"""
+    from collections import Counter
+    cs = list(known_candidates().values())
+    if not cs:
+        return out(c("  no ct candidates yet · ct start", "dim"))
+    ok = [r for r in cs if int(r["score"] or 0) >= S["min_score"]]
+    tracked = {x["domain"] for x in rows}
+    sline("candidates", c(str(len(cs)), "bold") + c(" · ", "dim") + c(f"≥min_score {len(ok)}", "yellow") +
+          c(f" · in tracker {sum(r['domain'] in tracked for r in ok)}", "dim"))
+    when = [r["found_at_wib"] or r["cert_ts_wib"] for r in cs]
+    days = Counter(w[:10] for w in when if w)
+    top = max(days.values(), default=1)
+    for d in sorted(days)[-7:]:
+        out(f"  {c(d[5:].ljust(10), 'dim')} {bar(days[d], top, col='magenta')} {days[d]}")
+    now = datetime.now(WIB).replace(tzinfo=None)
+    hours = Counter()
+    for w in when:
+        try:
+            age = (now - datetime.strptime(w[:13], "%Y-%m-%d %H")).total_seconds() // 3600
+        except ValueError:
+            continue
+        if 0 <= age < 24:
+            hours[int(age)] += 1
+    if hours:
+        hi = max(hours.values())
+        spark = "".join(SPARK[hours[h] * 7 // hi] if hours[h] else " " for h in range(23, -1, -1))
+        sline("last 24h", c(spark, "magenta") + c(f" · {sum(hours.values())} · peak {hi}/h", "dim"))
+
+
+SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra, "country": sum_country, "ct": sum_ct}
 
 
 def cmd_summary(args):
@@ -3159,7 +3192,7 @@ def cmd_summary(args):
     rows = filter_rows(ordered(load()), rest)
     if rows is None:
         return
-    if not rows:
+    if not rows and kind != "ct":
         return out(c("  (nothing)", "dim"))
     (SUMMARIES[kind] if kind else sum_overview)(rows)
 
