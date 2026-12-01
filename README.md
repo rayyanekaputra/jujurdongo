@@ -7,7 +7,7 @@
 "jujur dongo" is bahasa for "dont lie, idiot". its a small tool for the imphnen anti-judol hackathon. it digs judol (online gambling) domains out of certificate transparency logs, checks if theyre still up with httpx, and keeps a tracker you can submit straight from.
 
 ```
-ct logs → keyword scoring → httpx → tracker → links.md / submission.txt
+ct logs → keyword scoring → httpx → enrich → tracker → links.md / submission.txt
 ```
 
 ## setup
@@ -35,6 +35,8 @@ nothing gets written until you export. in interactive mode type `export`: you ge
 ```
 
 files get a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit to imphnen (hostnames only). `links-….md` / `links-….txt` are readable tables. verify first, or they come out empty (it warns you). settings are in `config/`. type `config` in the shell for config mode (health, settings, rules, warnings). keywords and regex are folders: drop a new `.txt` in `config/keywords/` or `config/regex/` per batch.
+
+after each verify, live rows get asn, nameservers, registrar + creation date and tracking ids (ga/gtm/fb pixel) filled in. all from free sources (team cymru, dns-over-https, rdap), no api keys. `enrich` redoes the blanks by hand, `show <domain>` shows them, and you can filter on them: `ls asn=tencent`.
 
 ## rules
 

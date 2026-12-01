@@ -6,8 +6,9 @@ bagian nerd-nya. versi singkatnya ada di [README.id.md](README.id.md). versi eng
 
 1. **ct:** baca sertifikat baru dari static-ct tiled log (c2sp.org/static-ct-api). crt.sh sering down, censys/merklemap bayar, jadi langsung aja ke log-nya. penjelasan lengkapnya ada di [detail ct](#detail-ct). defaultnya dia milih shard let's encrypt yang nyakup sekarang + 75 hari dari log list-nya chrome, soalnya di situ sertifikat baru masuk.
 2. **scoring:** tiap hostname di sertifikat dikasih skor dari keyword dan regex yang kena. yang skornya ≥ `min_score` masuk ke `data/candidates.csv`.
-3. **verify:** kandidat pending dicek pakai httpx dari projectdiscovery. dapetnya status code, redirect ke mana, ip, cname, sama judul halaman.
-4. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export`. `export` doang di shell buka export mode (satu kata filter per baris, jumlah baris live, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` langsung nulis (`only up`, `cat=judi AND mc=200`, AND duluan sebelum OR). nama file dikasih stempel `links-YYYY-MM-DD_HH-MM.md` dst. (wib); `submission-….txt` itu yang disubmit ke imphnen.
+3. **verify:** kandidat pending dicek pakai httpx dari projectdiscovery. dapetnya status code, redirect ke mana, ip, cname, judul halaman, sama tracking id (ga/gtm/fb pixel).
+4. **enrich:** baris yang jawab diisi asn (team cymru), nameserver (dns-over-https) dan registrar + tanggal dibuat (rdap). gratis semua, nggak pakai key. lihat [detail enrich](#detail-enrich).
+5. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export`. `export` doang di shell buka export mode (satu kata filter per baris, jumlah baris live, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` langsung nulis (`only up`, `cat=judi AND mc=200`, AND duluan sebelum OR). nama file dikasih stempel `links-YYYY-MM-DD_HH-MM.md` dst. (wib); `submission-….txt` itu yang disubmit ke imphnen.
 
 semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptography`, sama binary httpx.
 
@@ -21,6 +22,7 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py verify               httpx ke semua yang pending
 ./jujurdongo.py add <domain...>      tambah + verify manual (url juga boleh, nanti dibersihin)
 ./jujurdongo.py recheck [filter]     verify ulang domain di tracker, misal recheck down and score>=6
+./jujurdongo.py enrich [all] [filter] isi asn, nameserver, registrar (jalan otomatis habis verify juga)
 ./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor + keyword yang kena ikut tampil
 ./jujurdongo.py show <domain>        semua kolom buat satu domain
 ./jujurdongo.py mark / unmark <d...> tandain udah disubmit
@@ -43,6 +45,7 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 | `data/tracker.csv` | tracker, sumber kebenaran |
 | `data/candidates.csv` | hit dari ct, cuma ditambahin (append only) |
 | `data/state.json` | log ct mana dan berhenti di mana, biar bisa lanjut pas restart |
+| `data/rdap.json` | cache bootstrap rdap iana (tld → server rdap), refresh seminggu sekali |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
 | `links.md` / `links.txt` | tabel yang enak dibaca, digenerate, jangan diedit |
 | `submission.txt` | hostname doang, satu per baris |
@@ -51,7 +54,7 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 
 ## config
 
-`config/config.toml` punya empat bagian: `[ct]`, `[httpx]`, `[scoring]`, `[output]`. tiap field ada contoh alternatifnya (dikomen) di file-nya langsung.
+`config/config.toml` punya lima bagian: `[ct]`, `[httpx]`, `[scoring]`, `[enrich]`, `[output]`. tiap field ada contoh alternatifnya (dikomen) di file-nya langsung.
 
 yang belakangan menang: default bawaan, terus `config.toml`, terus flag cli, terus `set` di shell. `config` nunjukin tiap nilai asalnya dari mana.
 
@@ -557,11 +560,26 @@ curl -s https://www.gstatic.com/ct/log_list/v3/all_logs_list.json \
 - screenshot (`ss`) opt-in dan jalan sebagai pass httpx kedua ke url final domain yang hidup. pass itu jalan tanpa `-fr`, soalnya kalau pakai, semua png jadi 0 byte. dia pakai `-esb` dan `-t 5`, karena di default 50 thread chrome hampir nggak ngehasilin apa-apa. cuma png asli yang disimpan.
 - **keamanan:** pass biasa nggak pernah jalanin js halaman. pass screenshot render di headless chrome, jadi js situsnya jalan di situ, tapi tetap di dalam browser, dan apk juga nggak bisa jalan di linux. kalau mau lebih terisolasi, pakai firejail atau vm, `-system-chrome`, atau `proxy`.
 
+## detail enrich
+
+tiap habis verify (dan pakai `enrich [all] [filter]`), baris yang jawab diisi kolom kosongnya. semua sumbernya gratis, nggak butuh key:
+
+- **asn** (`cymru`): bulk whois team cymru (`whois.cymru.com:43`). satu koneksi tcp buat satu batch (`begin / verbose / ip / end`), ip pertama tiap baris. hasilnya `AS13335 CLOUDFLARENET - Cloudflare, Inc., US`. kalau di belakang cloudflare ya cuma itu yang keluar, makanya ns sama tracking id penting.
+- **nameserver** (`doh_ns`): dns-over-https json (`[enrich] doh`, default cloudflare, `https://dns.google/resolve` juga bisa). subdomain biasanya nggak punya record ns, jadi dia naik (`a.b.situs.com` → `b.situs.com` → `situs.com`), tld doang nggak pernah ditanya. di-cache per run.
+- **registrar** (`enrich_rdap`): rdap itu pengganti whois versi json, dijalanin registry-nya langsung. file bootstrap iana (di-cache di `data/rdap.json`, refresh seminggu sekali) ngasih tau server mana buat tiap tld. yang dicari domain registrable-nya (2 label, atau 3 buat suffix kayak `co.id`, lihat `SLD`), disimpan `NameSilo, LLC · 2026-11-27` (registrar + tanggal dibuat: domain umur seminggu itu tanda judol yang kuat). jeda `rdap_delay` detik antar panggilan ke server yang sama. 404 atau tld tanpa server dibiarin kosong.
+- **tracking id**: nggak ada request tambahan. pass httpx biasa jalan pakai `-er` buat ga4 (`G-…`), ua (`UA-…`), gtm (`GTM-…`), fb pixel (`fb:<id>`) dan yandex metrica (`ym:<id>`), hasilnya balik di `extracts` httpx. body halaman nggak disimpan.
+
+cuma kolom kosong yang diisi, jadi lookup yang nggak nemu apa-apa dicoba lagi di `enrich` manual berikutnya. `enrich all` ngulang semuanya. sumber yang gagal nge-print satu baris `!` dan kolomnya dibiarin kosong; yang lain tetap jalan. `set enrich off` / `[enrich] auto = false` matiin enrich otomatis habis verify.
+
+kolom-kolom ini bisa dipakai di semua filter kayak kolom lain: `ls asn=tencent`, `ls tracking_ids=G-7HQK2XP9LM`, `export nameserver=dnsowl and up`.
+
+privasi: ip target dikirim ke team cymru, domain target ke provider doh dan server rdap registry. nggak ada data soal kamu, dan nggak ada yang nyentuh situs targetnya.
+
 ## kolom tracker
 
 `domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`
 
-`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` dan `cluster id` masih kosong. itu buat tahap berikutnya.
+`asn`, `nameserver` dan `registrar` diisi enrich, `tracking ids` dari pass httpx. `archive link` dan `cluster id` masih kosong, itu buat tahap berikutnya.
 
 `score` dan `match` diisi pas barisnya dibikin (`verify` atau `add`): skor dari pattern yang lagi dipakai, plus apa aja yang kena, misal `strong: slot, gacor · weak: 88`. muncul di `show` dan di links.md/txt. baris lama yang belum punya skor bisa diisi pakai `kw rescore` (yang udah ada skornya nggak diubah). filter pakai `export score>=6` (bisa juga `> < <= =`, boleh pakai spasi: `score > 2`), atau `match=gacor`.
 
@@ -572,12 +590,11 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
 
-sekitar 0,3 detik, nggak butuh network, httpx, atau chrome. tiap tes jalan di folder temp sendiri, httpx-nya palsu, dan tile ct dibikin dari sertifikat self-signed di dalam tes.
+sekitar 0,5 detik, nggak butuh network, httpx, atau chrome (cymru/doh/rdap juga dipalsuin). tiap tes jalan di folder temp sendiri, httpx-nya palsu, dan tile ct dibikin dari sertifikat self-signed di dalam tes.
 
 ## todo
 
-1. enrich: asn, ns, registrar, tracking id (ga/gtm/fb pixel)
-2. pivot: reverse ip, ns/tracking id yang sama → cluster id
-3. archive link dan bukti urlscan
-4. tuning noise lagi, banyak ct log, fetch tile paralel
-5. export ke format submission hackathon
+1. pivot: reverse ip, ns/tracking id yang sama → cluster id, plus tampilan `clusters` dan alias filter pendek (`ns=`, `ga=`, `cluster=`)
+2. archive link dan bukti urlscan
+3. tuning noise lagi, banyak ct log, fetch tile paralel
+4. export ke format submission hackathon

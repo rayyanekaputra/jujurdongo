@@ -7,7 +7,7 @@ Tooling for the **anti-judol hackathon (IMPHNEN)**: 1 point per valid, non-dupli
 online gambling (judol) / fraud site. **jujurdongo** ("jujur dongo" = bahasa for "don't lie, idiot")
 finds candidate domains in Certificate Transparency logs, verifies them with httpx, and keeps a tracker.
 
-Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) → tracker → links.md / links.txt / submission.txt`
+Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) → enrich (cymru/DoH/RDAP) → tracker → links.md / links.txt / submission.txt`
 
 ## Hard rules (hackathon)
 - Never register, deposit, log in, or download APKs on target sites.
@@ -32,6 +32,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/tracker.csv` | source of truth (see columns below) |
 | `data/candidates.csv` | CT hits, append-only |
 | `data/state.json` | CT log + position (resume) |
+| `data/rdap.json` | IANA RDAP bootstrap cache (tld → server), refreshed after 7 days |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat |
 | `data/.history` | interactive readline history |
 | `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Never edit by hand |
@@ -49,7 +50,7 @@ All of `data/`, plus `links*.md`, `links*.txt` and `submission*.txt`, is **gitig
 
 Tracker columns (in order): `domain, category, discovery method, seed, ip, asn, nameserver, registrar,
 cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`.
-`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty (future enrich/pivot stages). `score` + `match` are set in `new_row()` via `score_parts()` / `match_text()` (`strong: slot, gacor · weak: 88`, regex hits show the matched text) from the patterns current at row creation; they're never rescored automatically. Old trackers load with them blank; `kw rescore` fills only blank rows.
+`asn`, `nameserver`, `registrar` are filled by enrich, `tracking ids` by the httpx pass (see Enrich below). `archive link` and `cluster id` are still empty (future pivot stage). `score` + `match` are set in `new_row()` via `score_parts()` / `match_text()` (`strong: slot, gacor · weak: 88`, regex hits show the matched text) from the patterns current at row creation; they're never rescored automatically. Old trackers load with them blank; `kw rescore` fills only blank rows.
 
 ## Running
 Use the project venv. System python has no `cryptography`. The venv was made by `uv` and has **no pip**:
@@ -58,7 +59,7 @@ install with `uv pip install --python .venv/bin/python -r requirements-dev.txt`.
 source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py                       # interactive (banner, deps box, quick guide, yellow prompt)
 ./jujurdongo.py run                   # CT + verify every 60s
-./jujurdongo.py ct | verify | pending | add <d…> | recheck [q] | ls [q] | show <d>   # q = export query
+./jujurdongo.py ct | verify | pending | add <d…> | recheck [q] | enrich [all] [q] | ls [q] | show <d>   # q = export query
 ./jujurdongo.py mark/unmark <d…> | export [filter] (md = alias; no args in the shell = export mode) | deps | about
 ./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   # deletes local data, keeps config/ + history
 ./jujurdongo.py config [show|check|save|reset [toml|kw|re] [-y]]   # no args in the shell = config mode
@@ -73,11 +74,11 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 - **Seen set:** names already seen are kept **in memory only** (capped at 2M). `candidates.csv` dedupes hits across restarts. There's no `seen.txt` (it would be about 40M lines/day).
 - **Pending:** a candidate is pending if it's in candidates.csv, has score ≥ min-score, and is **not in tracker.csv**. There's no verified flag, so candidates.csv stays append-only and `ct` + `verify` can run as separate processes.
 - **Scoring:** STRONG keywords are +3, WEAK keywords +1, and a NOISE match makes the score 0. Patterns come from the folders `config/keywords/` + `config/regex/` (paths set in `[scoring]`, a single file also works): every `*.txt` is loaded in name order and merged, duplicates skipped, and `FROM` remembers which file each entry came from. If there are any files, they **replace** the built-in `DEFAULT_KW`/`DEFAULT_RE`; an empty or missing folder falls back to the defaults. An old `config/keywords.txt`/`regex.txt` is moved to `<folder>/base.txt` once (`scoring_path()`). `kw` edits are in memory until `kw save`, which writes only `base.txt` (`base_file()`) and leaves entries from other files there; `config reset kw|re` resets `base.txt` only. `_VER` invalidates the `_SCORE` cache so a running CT thread picks changes up. Changing patterns doesn't rescore existing candidates. In the shell, `kw` lines skip `shlex` so regex backslashes survive. `--kw`/`--kw-weak`/`--kw-file` still add on top for one run. `--kw-file` lines are `<weight> <word>` (weight ≥ 3 makes it strong) or a bare `<word>` (strong). Known noisy matches: `hototools.jp` (toto), `slot-manager.com`, `.rtp.` dev subdomains, `*.chatgpt.site` (sloth).
-- **httpx:** this must be **ProjectDiscovery's** httpx, checked via `-version`. Python's `httpx` CLI is rejected. On this machine it's at `~/.local/share/go/bin/httpx` (v1.12.0).
+- **httpx:** this must be **ProjectDiscovery's** httpx, checked via `-version`. Python's `httpx` CLI is rejected. On this machine it's at `~/go/bin/httpx` (v1.12.0). `find_httpx()` checks PATH, `~/go/bin`, `~/.local/share/go/bin`.
   - Run it with `stdin=DEVNULL`, or it hangs waiting on a non-terminal stdin.
   - Both passes go through `run_hx()` (`Popen`, streams `-j` lines as they arrive, a `Timer` kills it on timeout → `TimeoutExpired`). The spinner shows `n/N · <last finished domain> <status>`; httpx only emits when a domain is done, so the in-flight one isn't knowable.
   - Verbose (`[httpx] verbose`, default **on**; `-v` / `set verbose on|off`): `vlog()` prints the httpx command, per-domain chain/final url/ip/cname/tech/title, misses, stderr tail and per-screenshot reasons.
-  - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`.
+  - JSON fields used: `input`, `status_code`, `chain_status_codes`, `final_url`, `host_ip` (the IP; `host` is the hostname), `title`, `cname`, `screenshot_path`, `extracts` (`{pattern: [matches]}` from `-er`, verified on v1.12.0).
   - Screenshots run as a **separate httpx pass** (`shoot()`) on the final URLs of `up` + `redirected` domains, **without `-fr`**: `-ss` with `-fr` writes 0-byte PNGs for every site. It always uses `-esb` (otherwise about 3MB of base64 per row) and `-t 5` (at the default 50 threads, headless Chrome yields ~0 PNGs). `-st` defaults to 20s.
   - httpx writes to a temp `data/.tmp-*` dir. Only valid PNGs (checked by the `\x89PNG` signature) are moved to `data/screenshots/<domain>.png/.txt`. Otherwise `evidence link` keeps its old value. Some sites still fail (Cloudflare 403s, JS redirect loops).
   - **Safety:** the plain httpx pass never runs JS. The `-ss` pass renders in headless Chrome, so **site JS does run** there, though it stays inside the browser. APKs can't run on Linux. Keep `ss` opt-in. Hardening ideas: firejail or a VM, `-system-chrome` (kept up to date), `--proxy`.
@@ -85,6 +86,14 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - Statuses (`status_word()`, from the **final** code in the chain): `up <code>` (2xx), `redirected <first code> → <final host>` (a different host), `forbidden 401|403`, `not-found 404|410`, `error <code>` (other 4xx/5xx: the server replied with an error), `down` (no result), `filtered` (no result while `-mc`/`-ms` is set), `pending`. `ANSWERED` = up/redirected/forbidden/not-found/error; the `alive` filter matches any of them (what `up` used to mean). `load()` converts old `up <code>` rows through `upgrade_status()`. `submission = "up"` now means 2xx only. Screenshots run for up + redirected. The urllib fallback uses the same words.
   - If httpx fails or times out, statuses are left unchanged.
   - If httpx is missing, it falls back to a basic urllib check.
+- **Enrich** (`enrich()`, after `verify_domains()` saves when `S["enrich"]`; also `enrich [all] [q]`): only rows whose status is in `ANSWERED` and that have a blank `ENRICH_COLS` field. Free sources, stdlib only:
+  - `asn`: `cymru_raw()` = Team Cymru bulk whois over one TCP socket (`begin/verbose/…/end`), first IP of the row → `AS13335 CLOUDFLARENET - Cloudflare, Inc., US` (`parse_cymru()`).
+  - `nameserver`: `doh_ns()` via `net_json()` against `[enrich] doh` (Cloudflare JSON API, Google works), walking up labels from the subdomain, never the bare TLD, cached per run. Gives up after 3 failures with nothing filled.
+  - `registrar`: `rdap_servers()` (IANA `dns.json`, cached in `RDAP_BOOT`, stale copy used if a refresh fails) → `enrich_rdap()` looks up `registrable()` (2 labels, 3 for `SLD` suffixes like `co.id`; no public-suffix dep) → `parse_rdap()` = `Registrar · YYYY-MM-DD` (creation date). `rdap_delay` seconds between calls to the same server. 404 / no server → blank.
+  - `tracking ids`: not an enrich lookup. `httpx_cmd()` adds `-er` per `TRACKERS` pattern (RE2 syntax), `tracking_ids()` turns `extracts` into `G-…, UA-…, GTM-…, fb:<id>, ym:<id>`. Bodies are never stored.
+  - Each source fails independently: one `!` line, column left blank. Blank results get retried on the next manual `enrich` (no "looked, found nothing" marker). Summary line: `enrich: N rows · asn x/N · nameserver … · registrar … · tracking …`; per-row detail via `vlog()`.
+  - Config `[enrich]`: `auto` (`S["enrich"]`, also `set enrich on|off`), `timeout`, `doh`, `rdap_delay` (all ints/strings: `load_config` type-checks strictly).
+  - Privacy: target IPs go to Cymru, target domains to the DoH provider and RDAP registries. Never the target sites.
 - The category is set to `judi` automatically when the page title matches gambling words. Otherwise it's left blank for a human.
 - **Export is manual:** `save()` only writes tracker.csv. `export` / `md` (`cmd_export`) writes links.md/txt + submission.txt from rows matching a query: `parse_query()` → OR-groups of AND terms (AND before OR, no operator = AND, `only` is filler, no parens/NOT). Terms: a keyword (`match_filter` words, else category) or `key=value` (`mc` = status code list, `cat` = category exact, `score` numeric with `> >= < <= =`, any column = contains, e.g. `match=gacor`). `join_ops()` drops spaces around operators (`score > 2` → `score>2`); a word with an operator is never a category (bad key/op/number → error). No match or bad query → nothing written. `submission` mode still applies on top for submission.txt. Files are stamped via `export_paths()` (`with_name` on `LINKS_*`/`SUBMISSION`); `exported_files()` globs them for `clear tracker`. `pre_warnings()` / `post_warnings()` flag an empty tracker / nothing verified / which file came out empty. Hints: `export_completions()` (live cats/codes), `export_help()` for `help export`, tip/format lines after a plain CLI `export` or an error, argparse epilog.
 - New shell modes follow the export/config mode pattern (`Shell.xmode`/`cmode`, routed in `dispatch()`, block shown on entry + `help`, `q`/Ctrl+C to leave).
@@ -99,21 +108,21 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - Colors turn off when output isn't a terminal, with `NO_COLOR`, or with `--no-color`.
 
 ## Testing
-- Run `.venv/bin/python -m pytest` (about 0.3s). **Run it before every commit**, and add or adjust a test with each change or fix. You shouldn't need to launch the app to check your work.
+- Run `.venv/bin/python -m pytest` (about 0.5s). **Run it before every commit**, and add or adjust a test with each change or fix. You shouldn't need to launch the app to check your work.
 - Isolation: the autouse `iso` fixture in `tests/conftest.py` points `ROOT`, `DATA`, `TRACKER`, `CANDS`, `STATE`, `SHOTS`, `LINKS_*`, `SUBMISSION`, `CONF`, `CONF_TOML` at `tmp_path` and resets `S`/`SRC`/`KW`/`RX`/caches. A new module-level path global must be added to `PATHS` there, or tests will write into the real repo.
-- No network, no httpx, no Chrome: httpx is faked by monkeypatching `subprocess.Popen` (`hx` fixture in `test_verify.py`, which also asserts `stdin=DEVNULL`). CT tiles are built in-test from self-signed certs (`test_ct.py`). The `no_httpx` fixture stubs the urllib fallback.
+- No network: conftest replaces `cymru_raw` and `net_json` with a function that fails the test, and sets `S["enrich"] = False` so verify tests don't enrich. `test_enrich.py` installs fakes (Cymru text, DoH/IANA/RDAP JSON incl. a 404). New enrich network calls must go through those two functions or get a conftest stub.
+- No httpx, no Chrome: httpx is faked by monkeypatching `subprocess.Popen` (`hx` fixture in `test_verify.py`, which also asserts `stdin=DEVNULL`). CT tiles are built in-test from self-signed certs (`test_ct.py`). The `no_httpx` fixture stubs the urllib fallback.
 - Helpers: `conftest.row(domain, live_status=..., found_at_wib=...)` builds a tracker row (underscores → spaces; it asserts the column exists).
 - Found a real bug while writing a test? Don't fix it in the same pass: mark the test `@pytest.mark.xfail(reason="BUG: ...", strict=True)` and report it. Open ones: `test_shell.py::test_python_minimum_matches_tomllib`.
 - Known false positives are pinned as current behaviour in `test_scoring.py` (`hototools.jp`, `slot-manager.com`). If noise tuning fixes them, update those cases.
 - Still manual (rare): real httpx/Chrome screenshots, live CT logs, readline redraw. Use a scratchpad copy and `script -qec "... jujurdongo.py" /dev/null` for interactive mode.
 
 ## Not done yet (rough priority)
-1. **Next:** Enrich: ASN, NS, registrar, tracking IDs (GA/GTM/FB pixel)
-2. Pivot: reverse IP, shared NS/tracking IDs → `cluster id`
-3. Archive links (e.g. web.archive.org save) and urlscan evidence
-4. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
-5. Export in the user's tracker submission format. Open question: should `submission = "up"` also include `redirected` (judol mirrors)? Currently 2xx only
-6. **Very end:** go beyond judol to any scam site (phishing, fake shops, investment fraud…): more keyword sets/categories, not just gambling
-7. **Far future idea:** an MCP server so cheap agents (Haiku, Gemma 2B, …) can generate keywords/regex in a loop: propose buzzwords, `kw test` them against real hits/noise, add the ones that work
+1. **Next:** Pivot: group rows by shared tracking ID > dedicated IP > NS pair + registrar + same-day registration (ASN alone is weak, Cloudflare) → `cluster id`; then reverse IP / GA-ID lookups to find domains CT scoring missed. Agreed extras: short filter aliases (`ns=`, `ga=`, `cluster=`) + listing them in export mode help, and a `clusters` shell view (size, linking signal, live count) — ASCII mockup first. Maybe: a "looked, found nothing" marker so manual `enrich` stops retrying blanks.
+2. Archive links (e.g. web.archive.org save) and urlscan evidence
+3. More noise tuning; multiple CT logs; parallel tile fetching if lag grows
+4. Export in the user's tracker submission format. Open question: should `submission = "up"` also include `redirected` (judol mirrors)? Currently 2xx only
+5. **Very end:** go beyond judol to any scam site (phishing, fake shops, investment fraud…): more keyword sets/categories, not just gambling
+6. **Far future idea:** an MCP server so cheap agents (Haiku, Gemma 2B, …) can generate keywords/regex in a loop: propose buzzwords, `kw test` them against real hits/noise, add the ones that work
 
 The user cares a lot about UX in the shell. For new interactive features, show an ASCII mockup of the output first and iterate on it before coding.

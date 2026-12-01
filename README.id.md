@@ -34,6 +34,8 @@ belum ada file yang ditulis sampe kamu export. di mode interaktif ketik `export`
 
 nama filenya ada timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disubmit ke imphnen (hostname doang). `links-….md` / `links-….txt` tabel yang enak dibaca. verify dulu, kalo nggak hasilnya kosong (nanti dikasih tau). setting ada di folder `config/`. ketik `config` di shell buat masuk config mode (health, settings, rules, warnings). keywords sama regex itu folder: tiap batch baru taruh aja `.txt` baru di `config/keywords/` atau `config/regex/`.
 
+habis verify, baris yang hidup otomatis diisi asn, nameserver, registrar + tanggal dibuat, sama tracking id (ga/gtm/fb pixel). semua dari sumber gratis (team cymru, dns-over-https, rdap), nggak pakai api key. `enrich` buat ngisi yang kosong manual, `show <domain>` buat lihat, dan bisa difilter: `ls asn=tencent`.
+
 ## aturan
 
 jangan daftar, deposit, login, atau download apk di situs target. jangan buka situsnya manual juga, semua lewat httpx.

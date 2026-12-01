@@ -6,8 +6,9 @@ the nerdy bits. for the short version see [README.md](README.md). bahasa version
 
 1. **ct:** reads new certificates from a static-ct tiled log (c2sp.org/static-ct-api). crt.sh keeps going down and censys/merklemap cost money, so this goes straight to the logs. the full breakdown is under [ct details](#ct-details). by default it picks the let's encrypt shard that covers now + 75 days from chrome's log list, since that's where fresh certs land.
 2. **scoring:** every hostname in a cert gets a score from keyword and regex matches. anything at or above `min_score` goes into `data/candidates.csv`.
-3. **verify:** pending candidates go through projectdiscovery httpx. you get the status code, the redirect target, ip, cname and page title.
-4. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export`. plain `export` in the shell opens export mode (one filter word per line, live row count, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` writes right away (`only up`, `cat=judi AND mc=200`, AND before OR). files are stamped `links-YYYY-MM-DD_HH-MM.md` etc. (wib); `submission-….txt` is what goes to imphnen.
+3. **verify:** pending candidates go through projectdiscovery httpx. you get the status code, the redirect target, ip, cname, page title and tracking ids (ga/gtm/fb pixel).
+4. **enrich:** rows that answered get asn (team cymru), nameservers (dns-over-https) and registrar + creation date (rdap). all free, no keys. see [enrich details](#enrich-details).
+5. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export`. plain `export` in the shell opens export mode (one filter word per line, live row count, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` writes right away (`only up`, `cat=judi AND mc=200`, AND before OR). files are stamped `links-YYYY-MM-DD_HH-MM.md` etc. (wib); `submission-….txt` is what goes to imphnen.
 
 it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptography` and the httpx binary.
 
@@ -21,6 +22,7 @@ it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptogra
 ./jujurdongo.py verify               httpx on all pending
 ./jujurdongo.py add <domain...>      add + verify by hand (urls are fine, they get cleaned)
 ./jujurdongo.py recheck [filter]     re-verify tracked domains, e.g. recheck down and score>=6
+./jujurdongo.py enrich [all] [filter] fill asn, nameserver, registrar (runs after verify too)
 ./jujurdongo.py ls [filter]          same filters as export (up, score>=6, match=gacor, judi or pending…) or <text>; shows the score + which keywords hit
 ./jujurdongo.py show <domain>        every column for one domain
 ./jujurdongo.py mark / unmark <d...> flag as submitted
@@ -43,6 +45,7 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | `data/tracker.csv` | the tracker, source of truth |
 | `data/candidates.csv` | ct hits, append only |
 | `data/state.json` | which ct log and where it stopped, so restarts resume |
+| `data/rdap.json` | iana rdap bootstrap cache (tld → rdap server), refreshed weekly |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
 | `links.md` / `links.txt` | readable tables, generated, don't edit |
 | `submission.txt` | hostnames only, one per line |
@@ -51,7 +54,7 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 
 ## config
 
-`config/config.toml` has four sections: `[ct]`, `[httpx]`, `[scoring]`, `[output]`. every field has commented alternatives in the file itself.
+`config/config.toml` has five sections: `[ct]`, `[httpx]`, `[scoring]`, `[enrich]`, `[output]`. every field has commented alternatives in the file itself.
 
 later ones win: built-in defaults, then `config.toml`, then cli flags, then `set` in the shell. `config` shows where each value came from.
 
@@ -613,11 +616,26 @@ issuer names, urls and noise. use `parse_tile` for anything real.
 - screenshots (`ss`) are opt-in and run as a second httpx pass on the final urls of live domains. that pass runs without `-fr`, since with it every png comes out 0 bytes. it uses `-esb` and `-t 5`, because at the default 50 threads chrome produces almost nothing. only real pngs get kept.
 - **safety:** the normal pass never runs page js. the screenshot pass renders in headless chrome, so site js does run there, but it stays inside the browser, and apks can't run on linux anyway. if you want more isolation, use firejail or a vm, `-system-chrome`, or `proxy`.
 
+## enrich details
+
+after every verify (and with `enrich [all] [filter]`), rows that answered get their blank fields filled. all sources are free and need no key:
+
+- **asn** (`cymru`): team cymru's bulk whois (`whois.cymru.com:43`). one tcp connection for the whole batch (`begin / verbose / ips / end`), first ip of each row. gives `AS13335 CLOUDFLARENET - Cloudflare, Inc., US`. behind cloudflare that's all you get, which is why ns and tracking ids matter.
+- **nameserver** (`doh_ns`): dns-over-https json (`[enrich] doh`, cloudflare by default, `https://dns.google/resolve` works too). subdomains usually have no ns record, so it walks up (`a.b.situs.com` → `b.situs.com` → `situs.com`), never asking the bare tld. cached per run.
+- **registrar** (`enrich_rdap`): rdap is the json replacement for whois, run by the registries. iana's bootstrap file (cached in `data/rdap.json`, refreshed weekly) says which server handles each tld. it looks up the registrable domain (2 labels, or 3 for suffixes like `co.id`, see `SLD`) and stores `NameSilo, LLC · 2026-11-27` (registrar + creation date: a week-old domain is a strong judol sign). `rdap_delay` seconds between calls to the same server. a 404 or a tld with no server leaves it blank.
+- **tracking ids**: no extra request. the normal httpx pass runs with `-er` for ga4 (`G-…`), ua (`UA-…`), gtm (`GTM-…`), fb pixel (`fb:<id>`) and yandex metrica (`ym:<id>`), and they come back in httpx's `extracts`. page bodies aren't stored.
+
+only blank fields get filled, so a lookup that found nothing gets tried again on the next manual `enrich`. `enrich all` redoes everything. a failing source prints one `!` line and leaves its column blank; the others still run. `set enrich off` / `[enrich] auto = false` turns off the auto run after verify.
+
+these columns work in every filter like any other: `ls asn=tencent`, `ls tracking_ids=G-7HQK2XP9LM`, `export nameserver=dnsowl and up`.
+
+privacy: target ips go to team cymru, target domains go to the doh provider and the registries' rdap servers. nothing about you, and none of it touches the target sites.
+
 ## tracker columns
 
 `domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`
 
-`asn`, `nameserver`, `registrar`, `tracking ids`, `archive link` and `cluster id` are still empty. they're for later stages.
+`asn`, `nameserver` and `registrar` come from enrich, `tracking ids` from the httpx pass. `archive link` and `cluster id` are still empty, they're for later stages.
 
 `score` and `match` are filled when a row is created (`verify` or `add`): the score from the current patterns, and which ones hit, e.g. `strong: slot, gacor · weak: 88`. they show in `show` and in links.md/txt. rows from before this have them blank: `kw rescore` fills those (rows that already have a score are left alone). filter with `export score>=6` (also `> < <= =`, spaces ok: `score > 2`), or `match=gacor`.
 
@@ -628,12 +646,11 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
 
-it takes about 0.3s, with no network, httpx or chrome needed. every test runs in its own temp folder, httpx is faked, and ct tiles are built from self-signed certs inside the test.
+it takes about 0.5s, with no network, httpx or chrome needed (cymru/doh/rdap are faked too). every test runs in its own temp folder, httpx is faked, and ct tiles are built from self-signed certs inside the test.
 
 ## todo
 
-1. enrich: asn, ns, registrar, tracking ids (ga/gtm/fb pixel)
-2. pivot: reverse ip, shared ns/tracking ids → cluster id
-3. archive links and urlscan evidence
-4. more noise tuning, multiple ct logs, parallel tile fetching
-5. export in the hackathon's submission format
+1. pivot: reverse ip, shared ns/tracking ids → cluster id, plus a `clusters` view and short filter aliases (`ns=`, `ga=`, `cluster=`)
+2. archive links and urlscan evidence
+3. more noise tuning, multiple ct logs, parallel tile fetching
+4. export in the hackathon's submission format
