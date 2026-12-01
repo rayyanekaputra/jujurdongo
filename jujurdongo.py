@@ -2644,7 +2644,9 @@ class Shell:
     def header(self):
         print(c(BANNER, "yellow", "bold"))
         print("  " + c("workflow:", "dim") + " " + c(" → ", "dim").join(
-            c(w, "bold") for w in ("find", "score", "verify", "enrich", "track", "export")))
+            c(w, "bold") + c(f" ({t})", "dim") for w, t in (
+                ("find", "CT logs"), ("score", "keywords"), ("verify", "httpx"),
+                ("enrich", "cymru/DoH/RDAP"), ("track", "tracker.csv"), ("export", "links.md"))))
         print()
         print(checked_line())
         print()
