@@ -32,7 +32,8 @@ COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserv
 S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
      "httpx_args": "", "httpx": "", "submission": "up", "min_score": 3,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
-     "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": True}
+     "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": True,
+     "enrich": True, "enrich_timeout": 10}
 
 csv.field_size_limit(16 * 1024 * 1024)
 LOCK = threading.RLock()   # guards tracker + candidates when ct runs in a thread
@@ -125,6 +126,7 @@ TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "ba
              ("httpx", "mc"): "mc", ("httpx", "ms"): "ms", ("httpx", "proxy"): "proxy",
              ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args", ("httpx", "verbose"): "verbose",
              ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex",
+             ("enrich", "auto"): "enrich", ("enrich", "timeout"): "enrich_timeout",
              ("output", "submission"): "submission"}
 S.update(keywords="keywords", regex="regex")
 DEFAULT_S.update(keywords="keywords", regex="regex")
@@ -214,6 +216,13 @@ keywords = "keywords"                       # folder in config/: every *.txt in 
 
 regex = "regex"                             # folder, same idea
 # regex = "regex-experimental.txt"
+
+[enrich]
+auto = true                                 # after each verify: asn (team cymru), free, no key
+# auto = false                              # only when you type `enrich`
+
+timeout = 10                                # seconds per lookup
+# timeout = 30                              # slow network
 
 [output]
 submission = "up"                           # only live hosts in submission.txt
@@ -1165,6 +1174,8 @@ def verify_domains(doms, quiet=False):
             if not quiet:
                 out(result_line(r, dw))
         save(rows)
+    if S["enrich"]:
+        enrich(doms, quiet=quiet)
     return res
 
 
@@ -1185,6 +1196,89 @@ def cmd_recheck(args):
     if not doms:
         return out(c("  (nothing to recheck)", "dim"))
     verify_domains(doms)
+
+
+# --- enrich: free sources only (team cymru whois) -----------------------
+CYMRU = ("whois.cymru.com", 43)
+ENRICH_COLS = ("asn",)
+
+
+def first_ip(v):
+    return (v or "").split(",")[0].strip()
+
+
+def cymru_raw(ips):
+    """team cymru bulk whois: one tcp connection for all ips -> raw text"""
+    import socket
+    q = "begin\nverbose\n" + "\n".join(ips) + "\nend\n"
+    buf = b""
+    with socket.create_connection(CYMRU, timeout=S["enrich_timeout"]) as sk:
+        sk.sendall(q.encode())
+        while chunk := sk.recv(65536):
+            buf += chunk
+    return buf.decode("utf-8", "replace")
+
+
+def parse_cymru(text):
+    """'13335 | 1.1.1.1 | 1.1.1.0/24 | US | arin | 2010-07-14 | CLOUDFLARENET, US' -> {ip: 'AS13335 CLOUDFLARENET, US'}"""
+    res = {}
+    for ln in text.splitlines():
+        p = [x.strip() for x in ln.split("|")]
+        if len(p) >= 7 and p[0].isdigit():
+            res[p[1]] = f"AS{p[0]} {p[6]}"
+    return res
+
+
+def enrich_asn(todo, got, redo):
+    want = {r["domain"]: first_ip(r["ip"]) for r in todo if (redo or not r["asn"]) and first_ip(r["ip"])}
+    if not want:
+        return
+    ips = sorted(set(want.values()))
+    try:
+        asn = parse_cymru(cymru_raw(ips))
+    except OSError as e:
+        return err(f"enrich: cymru unreachable ({e or type(e).__name__}) · asn left blank")
+    vlog(f"[enrich] cymru: {len(ips)} ip{'s' * (len(ips) > 1)}, 1 query")
+    for d, ip in want.items():
+        if ip in asn:
+            got[d]["asn"] = asn[ip]
+            vlog(f"[enrich] {d}  {asn[ip]}")
+        else:
+            vlog(f"[enrich] {d}  no asn for {ip}")
+
+
+def enrich(doms, redo=False, quiet=False):
+    """fill blank enrich columns for answered rows -> {domain: fields}. None if nothing to do"""
+    with LOCK:
+        rows = load()
+    todo = [rows[d] for d in dict.fromkeys(doms) if d in rows
+            and st_word(rows[d]["live status"]) in ANSWERED
+            and (redo or any(not rows[d][k] for k in ENRICH_COLS))]
+    if not todo:
+        return None
+    got = {r["domain"]: {} for r in todo}
+    with Spinner(f"enriching {len(todo)} row{'s' * (len(todo) > 1)}…"):
+        enrich_asn(todo, got, redo)
+    with LOCK:
+        rows = load()
+        for d, f in got.items():
+            if d in rows:
+                rows[d].update(f)
+        save(rows)
+        done = [rows[d] for d in got if d in rows]
+    n = len(done)
+    out(c(f"  enrich: {n} row{'s' * (n > 1)} · " +
+          " · ".join(f"{k} {sum(bool(r[k]) for r in done)}/{n}" for k in ENRICH_COLS), "dim"))
+    return got
+
+
+def cmd_enrich(args):
+    redo = bool(args) and args[0] == "all"
+    rs = filter_rows(load().values(), args[1:] if redo else args)
+    if rs is None:
+        return
+    if enrich([r["domain"] for r in rs], redo=redo) is None:
+        out(c("  (nothing to enrich · enrich all to redo filled rows)", "dim"))
 
 
 # --- CT (static-ct / tiled logs, c2sp.org/static-ct-api) ---------------
@@ -2015,6 +2109,7 @@ HELP = """  {adding}
     pending [N]           list CT candidates not yet verified
     verify                httpx on all pending
     recheck [filter]      re-verify tracked domains, e.g. recheck down
+    enrich [filter]       fill asn (free lookups) · enrich all redoes filled rows
 
   {tracker}
     ls [filter]           up | down | new | score>=6 | match=gacor | <text> (same as export)
@@ -2057,6 +2152,7 @@ HELP_CMD = {
     "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server [+ ss/mc/ms/proxy settings]",
     "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
+    "enrich": "enrich [all] [filter]\n  fills asn for rows that answered (team cymru whois, free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
     "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
@@ -2073,7 +2169,7 @@ HELP_CMD = {
 
 SETTABLE = {"ss": "bool", "st": "int", "mc": "str", "ms": "str", "proxy": "str", "rl": "int", "timeout": "int",
             "min-score": "int", "kw": "list", "kw-weak": "list", "submission": "str",
-            "httpx-args": "str", "interval": "int", "all": "bool", "verbose": "bool"}
+            "httpx-args": "str", "interval": "int", "all": "bool", "verbose": "bool", "enrich": "bool"}
 
 
 class Shell:
@@ -2406,7 +2502,7 @@ class Shell:
             opts = list(SETTABLE)
         elif words[0] == "clear":
             opts = ["all", *CLEAR, "-y"]
-        elif words[0] in ("ls", "recheck"):
+        elif words[0] in ("ls", "recheck", "enrich"):
             opts = list(KEYWORDS[1:])
         elif words[0] in ("export", "md"):
             opts = export_completions(words if line.endswith(" ") else words[:-1], text)
@@ -2520,6 +2616,7 @@ COMMANDS = {
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
+    "enrich": (cmd_enrich, "fill asn for answered rows [filter] (enrich all = redo filled)"),
     "export": (cmd_export, "write links.md / links.txt / submission.txt [only up | cat=judi AND mc=200]"),
     "md": (cmd_export, "alias of export"),
     "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots] [-y]"),

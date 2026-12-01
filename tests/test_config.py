@@ -18,7 +18,7 @@ def test_default_toml_is_valid_and_complete():
     t = tomllib.loads(j.DEFAULT_TOML)
     keys = {(s, k) for s, body in t.items() for k in body}
     assert keys == set(j.TOML_KEYS)
-    assert list(t) == ["ct", "httpx", "scoring", "output"]          # section order
+    assert list(t) == ["ct", "httpx", "scoring", "enrich", "output"]          # section order
     for (s, k), sk in j.TOML_KEYS.items():
         assert t[s][k] == j.DEFAULT_S[sk], (s, k)
     assert "you can override this in the script or reset it too" in j.DEFAULT_TOML
@@ -68,6 +68,7 @@ def test_save_roundtrip_keeps_comments_and_alignment(iso):
     assert line.index("#") == orig.index("#")
     assert tomllib.loads(txt)["ct"]["log"] == "sectigo"
     j.S["min_score"], j.S["log"] = 3, "let's encrypt"
+    j.S["enrich"] = True                                          # conftest turns it off
     j.save_toml()
     assert j.CONF_TOML.read_text() == j.DEFAULT_TOML
 

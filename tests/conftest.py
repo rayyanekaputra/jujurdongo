@@ -27,7 +27,13 @@ def iso(tmp_path, monkeypatch):
     j._HX.clear()
     j.CHECK.clear()
     j.SHELL_ACTIVE[0] = None
+    j.S["enrich"] = False                        # verify tests don't enrich; test_enrich turns it on
+    monkeypatch.setattr(j, "cymru_raw", _no_net)  # no network: enrich tests patch these themselves
     return tmp_path
+
+
+def _no_net(*a, **kw):
+    raise AssertionError("network call in a test: monkeypatch it")
 
 
 @pytest.fixture
