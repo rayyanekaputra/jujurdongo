@@ -3135,7 +3135,22 @@ def sum_infra(rows):
           if shared else c(f"{len(ids)} ids, none shared" if ids else "—", "dim"))
 
 
-SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra}
+def sum_country(rows):
+    from collections import Counter
+    cc = Counter(country(r) for r in rows)
+    tot = len(rows)
+    for k, v in cc.most_common():
+        name = k.lower() if k and "/" not in k else k or "none"
+        out(f"  {c(name.ljust(7), 'bold' if k else 'dim')} {str(v).rjust(6)}  {bar(v, tot, col='cyan' if k else 'gray')}"
+            f"  {c(f'{v * 100 // tot}%'.rjust(4), 'dim')}")
+    titles = Counter(r["title"].strip() for r in rows if not country(r) and r["title"].strip())
+    if titles:
+        out(c("  none, top titles (tune config/country/):", "dim"))
+        for t, v in titles.most_common(5):
+            out(f"    {c(f'×{v}'.rjust(5), 'yellow')}  {trunc(t, 70)}")
+
+
+SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra, "country": sum_country}
 
 
 def cmd_summary(args):

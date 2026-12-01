@@ -91,3 +91,12 @@ def test_infra_empty(iso, capsys):
     track(row("a.com"))
     j.cmd_summary(["infra"])
     assert "run enrich" in capsys.readouterr().out
+
+
+def test_country_kind(iso, capsys):
+    track(row("a.co.id", title="x"), row("b.com", title="Login"), row("c.com", title="Login"),
+          row("d.com", title="Welcome"), row("e.com"))
+    j.cmd_summary(["country"])
+    o = capsys.readouterr().out
+    assert re.search(r"none +4 ", o) and re.search(r"id +1 ", o)
+    assert o.index("none, top titles") < o.index("×2  Login") < o.index("×1  Welcome")
