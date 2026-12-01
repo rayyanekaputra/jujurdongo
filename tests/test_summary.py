@@ -141,3 +141,23 @@ def test_domain_kind(iso, capsys):
 def test_family():
     assert j.family("slotgacor88.xyz") == j.family("slotgacor-vip.com") == j.family("m.slotgacor.id") == "slotgacor"
     assert j.family("88slot.com") == ""
+
+
+def test_ip_kind(iso, capsys):
+    cf, tx = "AS13335 CLOUDFLARENET, US", "AS132203 TENCENT-NET-AP, CN"
+    track(row("a.com", ip="104.21.4.10", asn=cf, live_status="up 200"), row("b.com", ip="104.21.4.10,1.1.1.1", asn=cf),
+          row("c.com", ip="104.21.4.10", asn=cf),
+          row("d.com", ip="43.153.88.12", asn=tx, live_status="up 200"), row("e.com", ip="43.153.88.12", asn=tx),
+          row("f.com", ip="9.9.9.9"), row("g.com"))
+    j.cmd_summary(["ip"])
+    o = capsys.readouterr().out
+    assert o.index("43.153.88.12") < o.index("9.9.9.9") < o.index("104.21.4.10")    # non-cdn first, cdn last
+    assert re.search(r"43\.153\.88\.12 +2 +1  TENCENT-NET-AP +d\.com, e\.com", o)
+    assert re.search(r"104\.21\.4\.10 +3 +1  CLOUDFLARENET +a\.com, b\.com, \+1", o)
+    assert "unique ips 3 · shared non-cdn 1 · behind cdn 3 rows · no ip 1" in o
+
+
+def test_kinds_listed_in_overview(iso, capsys):
+    track(row("a.com"))
+    j.cmd_summary([])
+    assert "summary status | kw | infra | country | ct | domain | ip" in capsys.readouterr().out

@@ -3211,8 +3211,42 @@ def sum_domain(rows):
     sline("families", joined(fams) if fams else c("none (no shared name prefixes)", "dim"))
 
 
+CDN_ASN = ("CLOUDFLARE", "AKAMAI", "FASTLY", "INCAPSULA", "SUCURI", "CDN77", "BUNNY", "EDGECAST", "STACKPATH",
+           "GOOGLE", "AMAZON")
+
+
+def is_cdn(asn):
+    return any(x in asn_name(asn).upper() for x in CDN_ASN)
+
+
+def sum_ip(rows, top=15):
+    """rows per first ip. a non-cdn ip shared by several rows = likely one operator"""
+    by = {}
+    for r in rows:
+        ip = first_ip(r["ip"])
+        if ip:
+            by.setdefault(ip, []).append(r)
+    if not by:
+        return out(c("  no ips yet · verify first", "dim"))
+    cdn = {ip: is_cdn(rs[0]["asn"]) for ip, rs in by.items()}
+    order = sorted(by, key=lambda ip: (cdn[ip], -len(by[ip]), ip))[:top]
+    out(c(f"  {'IP'.ljust(15)}  ROWS   UP  {'ASN'.ljust(22)}  DOMAINS", "dim"))
+    for ip in order:
+        rs = by[ip]
+        up = sum(st_word(r["live status"]) == "up" for r in rs)
+        col = ("dim",) if cdn[ip] else ("red", "bold") if len(rs) > 1 else ()
+        names = ", ".join(r["domain"] for r in rs[:2]) + (f", +{len(rs) - 2}" if len(rs) > 2 else "")
+        out(f"  {c(ip.ljust(15), *col)}  {str(len(rs)).rjust(4)}  {str(up).rjust(3)}  "
+            f"{c(trunc(asn_name(rs[0]['asn']) or '—', 22).ljust(22), 'dim' if cdn[ip] else '')}  {trunc(names, 50)}")
+    shared = sum(len(rs) > 1 and not cdn[ip] for ip, rs in by.items())
+    out(c("  ---", "dim"))
+    out("  " + joined([(f"unique ips {len(by)}",), (f"shared non-cdn {shared}", "red") if shared else ("shared non-cdn 0", "dim"),
+                (f"behind cdn {sum(len(rs) for ip, rs in by.items() if cdn[ip])} rows", "dim"),
+                (f"no ip {len(rows) - sum(map(len, by.values()))}", "dim")]))
+
+
 SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra, "country": sum_country, "ct": sum_ct,
-             "domain": sum_domain}
+             "domain": sum_domain, "ip": sum_ip}
 
 
 def cmd_summary(args):
