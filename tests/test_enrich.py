@@ -93,7 +93,7 @@ def test_enrich_fills_asn_in_one_query(cymru, capsys):
     assert rows["b.com"]["asn"] == "AS132203 TENCENT-NET-AP, CN"
     assert rows["dead.com"]["asn"] == "" and "dead.com" not in got     # down rows are skipped
     assert rows["lan.com"]["asn"] == ""
-    assert "enrich: 4 rows · asn 3/4" in capsys.readouterr().out
+    assert "enrich: 4 rows · asn 3/4 · nameserver 2/4 · registrar 1/4 · tracking 0/4" in capsys.readouterr().out
 
 
 def test_enrich_skips_filled_unless_redo(cymru):

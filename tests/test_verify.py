@@ -213,3 +213,28 @@ def test_new_filters_and_summary():
     assert [r["domain"] for r in rows.values() if j.match_filter(r, "forbidden")] == ["b.com"]
     assert [r["domain"] for r in rows.values() if j.match_filter(r, "up")] == ["a.com"]
     assert j.summary(rows) == "4 tracked · 1 up · 1 forbidden · 1 not-found · 1 down · 0 submitted"
+
+
+def test_tracking_ids_from_extracts(hx):
+    track("a.com", "b.com")
+    p = {pat: i for i, (pat, _) in enumerate(j.TRACKERS)}
+    ga, ua, gtm, fb, ym = [pat for pat, _ in j.TRACKERS]
+    hx.main = [{"input": "a.com", "status_code": 200, "extracts": {
+        ga: ["G-7HQK2XP9LM", "G-7HQK2XP9LM"], gtm: ["GTM-NB4R8T"],
+        fb: ["fbq('init', '1234567890123')"], ym: ["ym(98765432"]}},
+               {"input": "b.com", "status_code": 200}]
+    j.verify_domains(["a.com", "b.com"], quiet=True)
+    rows = j.load()
+    assert rows["a.com"]["tracking ids"] == "G-7HQK2XP9LM, GTM-NB4R8T, fb:1234567890123, ym:98765432"
+    assert rows["b.com"]["tracking ids"] == ""
+    cmd = hx.calls[0]
+    assert [cmd[i + 1] for i, a in enumerate(cmd) if a == "-er"] == list(p)
+
+
+def test_tracking_patterns_match_real_snippets():
+    import re
+    html = ("gtag('config','G-7HQK2XP9LM'); ga('create','UA-12345678-1'); "
+            "(window,document,'script','dataLayer','GTM-NB4R8T'); fbq(\"init\", \"1234567890123\"); "
+            "ym(98765432, 'init'); G-STRING G-short")
+    ex = {pat: re.findall(pat, html) for pat, _ in j.TRACKERS}
+    assert j.tracking_ids(ex) == "G-7HQK2XP9LM, UA-12345678-1, GTM-NB4R8T, fb:1234567890123, ym:98765432"

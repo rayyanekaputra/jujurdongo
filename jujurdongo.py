@@ -932,10 +932,30 @@ def find_httpx():
     return _HX[key]
 
 
+# tracking ids pulled from the page body by httpx -er (go RE2 syntax). label: matched text -> id
+TRACKERS = [(r"\bG-[A-Z0-9]{10}\b", ""), (r"\bUA-\d{4,10}-\d{1,4}\b", ""),
+            (r"\bGTM-[A-Z0-9]{5,8}\b", ""),
+            (r"fbq\(\s*['\"]init['\"]\s*,\s*['\"]?\d{10,20}", "fb:"), (r"\bym\(\s*\d{5,10}", "ym:")]
+
+
+def tracking_ids(extracts):
+    """httpx 'extracts' {pattern: [matches]} -> 'G-ABC, GTM-XYZ, fb:123' (deduped, in order)"""
+    ids = []
+    for pat, label in TRACKERS:
+        for m in (extracts or {}).get(pat) or []:
+            num = re.findall(r"\d{5,}", m)
+            v = (label + num[-1] if num else "") if label else m
+            if v and v not in ids:
+                ids.append(v)
+    return ", ".join(ids)
+
+
 def httpx_cmd(hx, listfile):
     # no -ss here: httpx -ss with -fr writes 0-byte pngs; screenshots run in shoot()
     cmd = [hx, "-l", listfile, "-j", "-silent", "-nc", "-sc", "-title", "-location", "-fr",
            "-ip", "-cname", "-td", "-server", "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
+    for pat, _ in TRACKERS:
+        cmd += ["-er", pat]
     if S["mc"]:
         cmd += ["-mc", S["mc"]]
     if S["ms"]:
@@ -988,7 +1008,8 @@ def parse_hx(d):
     else:
         st = f"{status_word(chain[-1])} {chain[-1]}"
     return {"_url": d.get("final_url") or d.get("url") or "","live status": st, "ip": d.get("host_ip") or ",".join(d.get("a") or []),
-            "cname": ",".join(d.get("cname") or []), "title": (d.get("title") or "").strip()}
+            "cname": ",".join(d.get("cname") or []), "title": (d.get("title") or "").strip(),
+            "tracking ids": tracking_ids(d.get("extracts"))}
 
 
 def valid_png(p):
@@ -1138,7 +1159,8 @@ def verify_domains(doms, quiet=False):
                          f" · {d.get('final_url') or d.get('url', '')} · ip {d.get('host_ip', '')}"
                          f" · cname {','.join(d.get('cname') or []) or '-'}"
                          f" · {','.join(d.get('tech') or []) or d.get('webserver', '')}"
-                         f" · title {(d.get('title') or '').strip()!r}")
+                         f" · title {(d.get('title') or '').strip()!r}"
+                         + (f" · tracking {res[k]['tracking ids']}" if res[k]["tracking ids"] else ""))
             try:
                 rc, stderr = run_hx(httpx_cmd(hx, f.name), 60 + n * (S["timeout"] + 2), on_json)
                 if rc and not res:
@@ -1403,7 +1425,8 @@ def enrich(doms, redo=False, quiet=False):
         done = [rows[d] for d in got if d in rows]
     n = len(done)
     out(c(f"  enrich: {n} row{'s' * (n > 1)} · " +
-          " · ".join(f"{k} {sum(bool(r[k]) for r in done)}/{n}" for k in ENRICH_COLS), "dim"))
+          " · ".join(f"{k.split()[0]} {sum(bool(r[k]) for r in done)}/{n}"
+                     for k in ENRICH_COLS + ("tracking ids",)), "dim"))
     return got
 
 
@@ -2285,7 +2308,7 @@ HELP_CMD = {
     "add": "add <domain> [...]\n  cleans urls (scheme, path, query, port, www.) and verifies with httpx.\n  example: add https://situs.com/pages/daftar?x=1 m.situs.com",
     "ct": "ct start | stop | status\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.",
     "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
-    "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server [+ ss/mc/ms/proxy settings]",
+    "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server -er <tracking ids>\n  [+ ss/mc/ms/proxy settings]",
     "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
     "enrich": "enrich [all] [filter]\n  fills asn, nameserver, registrar for rows that answered\n  (team cymru whois, DoH, RDAP; all free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
     "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
