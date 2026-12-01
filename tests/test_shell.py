@@ -387,3 +387,14 @@ def test_export_header_art_wita_filter_credit():
         t = p.read_text()
         assert "|__/" in t and " WITA · " in t and "filter: up" in t and "curated by rayyanekaputra" in t
     assert md.read_text().startswith("```\n")
+
+
+def test_export_inside_export_mode(sh, capsys):
+    _mode_rows()
+    sh.dispatch("export")
+    sh.dispatch("up")
+    capsys.readouterr()
+    for w in ("export", "md", "export up"):
+        sh.dispatch(w)
+        assert "youre in export mode, dongo" in capsys.readouterr().out
+    assert sh.xmode == ["up"]                     # filter untouched, still in the mode

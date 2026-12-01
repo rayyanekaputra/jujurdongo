@@ -2811,6 +2811,8 @@ class Shell:
         if cmd in ("q", "back", "quit", "exit"):
             self.xmode = None
             out(c("  left export mode, nothing written", "dim"))
+        elif cmd in ("export", "md"):
+            out(c("  youre in export mode, dongo", "yellow", "bold") + c(" · go = write · q = leave", "dim"))
         elif cmd == "help":
             out(mode_block(allrows, advanced=True))
         elif cmd == "ls":
