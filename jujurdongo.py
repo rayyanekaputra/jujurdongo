@@ -3063,7 +3063,10 @@ def sum_overview(rows):
                           ([(f"<3 {len(sc) - hi - mid}", "dim")] if len(sc) - hi - mid else []) +
                           ([(f"none {len(rows) - len(sc)}", "dim")] if len(rows) - len(sc) else [])))
     cc = Counter(country(r) for r in rows)
-    sline("country", joined([(f"{k.lower() if '/' not in k else k} {v}", "bold") for k, v in cc.most_common() if k] +
+    named = [(k, v) for k, v in cc.most_common() if k]
+    rest = sum(v for _, v in named[8:])
+    sline("country", joined([(f"{k.lower() if '/' not in k else k} {v}", "bold") for k, v in named[:8]] +
+                            ([(f"+{len(named) - 8} more {rest}", "dim")] if rest else []) +
                             ([(f"none {cc['']}", "dim")] if cc[""] else [])))
     ready = sum(st_word(r["live status"]) == "up" and not r["submitted"] for r in rows)
     sline("submit", joined([(f"{ready} ready", "green"), (f"{sum(bool(r['submitted']) for r in rows)} submitted", "dim")]))
@@ -3090,11 +3093,11 @@ def sum_kw(rows, top=20):
             kind.setdefault(w, k)
     if not hits:
         return out(c("  no keyword matches · kw rescore fills them", "dim"))
-    ww = max(7, *(len(w) for w in hits))
+    ww = min(max(7, *(len(w) for w in hits)), 24)
     out(c(f"  {'KEYWORD'.ljust(ww)}   HITS    UP   UP%", "dim"))
     for w in sorted(hits, key=lambda w: (-hits[w], w))[:top]:
         pct = up[w] * 100 // hits[w]
-        out(f"  {c(w.ljust(ww), 'red' if kind[w] == 'strong' else 'yellow')}  {str(hits[w]).rjust(5)}  "
+        out(f"  {c(trunc(w, ww).ljust(ww), 'red' if kind[w] == 'strong' else 'yellow')}  {str(hits[w]).rjust(5)}  "
             f"{str(up[w]).rjust(4)}  {c(f'{pct}%'.rjust(4), 'green' if pct >= 20 else 'dim' if pct < 5 else '')}")
     more = len(hits) - top
     out(c(f"  {len(hits)} keywords" + (f" (top {top} shown)" if more > 0 else "") +

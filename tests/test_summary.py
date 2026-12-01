@@ -161,3 +161,15 @@ def test_kinds_listed_in_overview(iso, capsys):
     track(row("a.com"))
     j.cmd_summary([])
     assert "summary status | kw | infra | country | ct | domain | ip" in capsys.readouterr().out
+
+
+def test_overview_country_capped(iso, capsys):
+    track(*[row(f"a.{t}", title="x") for t in "id my ph sg th vn kh la mm bn".split()])
+    j.cmd_summary([])
+    assert re.search(r"country .* · \+\d more \d", capsys.readouterr().out)
+
+
+def test_kw_long_word_capped(iso, capsys):
+    track(row("a.com", match="strong: " + "x" * 60))
+    j.cmd_summary(["kw"])
+    assert all(len(l) < 50 for l in capsys.readouterr().out.splitlines() if "xxx" in l)
