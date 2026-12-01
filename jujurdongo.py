@@ -617,15 +617,26 @@ def exported_files():
             for f in base.parent.glob(f"{base.stem}*{base.suffix}") if f.is_file()]
 
 
+WITA = timezone(timedelta(hours=8))
+
+
+def export_header(label=""):
+    """ascii art + date/time WITA + day + filter + credit, top of links.md / links.txt"""
+    now = datetime.now(WITA)
+    return [*BANNER.strip("\n").splitlines(), "",
+            f"  {now:%Y-%m-%d · %H:%M} WITA · {now:%A}",
+            f"  filter: {label or 'none (all rows)'}",
+            "  curated by rayyanekaputra"]
+
+
 def export(rows, label="", stamp=None):
     """write stamped links.md / links.txt / submission.txt from the given (already filtered) rows.
     returns (paths, submission hostnames)"""
     md_p, txt_p, sub_p = paths = export_paths(stamp)
     rs = ordered(rows)
-    stamp = f"generated {now_wib()} WIB from data/tracker.csv" + (f" · filter: {label}" if label else "") + \
-        " — don't edit by hand, run `jujurdongo.py export`"
+    head = export_header(label)
     # links.md
-    md = [f"# judol links\n", f"_{stamp}_\n", f"**{summary(rows)}**\n",
+    md = ["```", *head, "```\n", f"**{summary(rows)}**\n",
           "| " + " | ".join(k for k, _ in VIEW) + " |",
           "|" + "---|" * len(VIEW)]
     for r in rs:
@@ -635,7 +646,7 @@ def export(rows, label="", stamp=None):
     lim = {"title": 40, "live status": 32, "match": 40}
     table = [[h for _, h in VIEW]] + [[trunc(cell(r, k), lim.get(k, 999)) for k, _ in VIEW] for r in rs]
     w = [max(len(row[i]) for row in table) for i in range(len(VIEW))]
-    txt = [stamp, summary(rows), ""]
+    txt = [*head, "", summary(rows), ""]
     txt += ["  ".join(v.ljust(w[i]) for i, v in enumerate(row)).rstrip() for row in table]
     atomic_write(txt_p, "\n".join(txt) + "\n")
     # submission.txt (hostnames only)

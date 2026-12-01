@@ -38,7 +38,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/rdap.json` | IANA RDAP bootstrap cache (tld → server), refreshed after 7 days |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat |
 | `data/.history` | interactive readline history |
-| `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Never edit by hand |
+| `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Header (`export_header()`): banner art, date · time WITA · day, filter, "curated by rayyanekaputra". Never edit by hand |
 | `links-<stamp>.txt` | the same table as plain text, space-aligned |
 | `submission-<stamp>.txt` | what gets submitted to IMPHNEN: hostnames only (domains + subdomains, no paths/queries), one per line |
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |

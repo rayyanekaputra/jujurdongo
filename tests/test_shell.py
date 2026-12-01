@@ -379,3 +379,11 @@ def test_config_mode_kw_passthrough_and_unknown(sh, capsys):
 def test_config_with_args_still_one_liner(sh, capsys):
     sh.dispatch("config show")
     assert sh.cmode is None
+
+
+def test_export_header_art_wita_filter_credit():
+    (md, txt, _), _ = j.export({}, label="up")
+    for p in (md, txt):
+        t = p.read_text()
+        assert "|__/" in t and " WITA · " in t and "filter: up" in t and "curated by rayyanekaputra" in t
+    assert md.read_text().startswith("```\n")
