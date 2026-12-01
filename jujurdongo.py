@@ -2496,6 +2496,7 @@ GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
          ("verify", "run httpx on pending"),
          ("ls [up|down|new|score>=6]", "list tracked domains"),
          ("show <domain>", "all fields for one domain"),
+         ("summary [kind]", "colored overview · status kw infra country ct domain ip"),
          ("mark <domain>", "flag as submitted"),
          ("export", "export mode: filter step by step, go = write files (submission for IMPHNEN)"),
          ("set ss on", "httpx options: ss, mc, ms, proxy, min-score, kw"),
@@ -2520,6 +2521,7 @@ HELP = """  {adding}
   {tracker}
     ls [filter]           up | down | new | score>=6 | match=gacor | <text> (same as export)
     show <domain>         every field for one domain
+    summary [kind] [filter]  colored overview · kinds: status kw infra country ct domain ip
     mark <domain> [...]   flag submitted
     unmark <domain>       undo
     export                export mode: filter step by step, then go (submission.txt → IMPHNEN)
@@ -2561,6 +2563,7 @@ HELP_CMD = {
     "enrich": "enrich [all] [filter]\n  fills asn, nameserver, registrar for rows that answered\n  (team cymru whois, DoH, RDAP; all free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
     "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isnt a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
+    "summary": "summary [kind] [filter]\n  plain summary = overview. kinds: status · kw · infra · country · ct · domain · ip\n  filter as in ls: summary up · summary kw judi · summary all <filter> forces a filter",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
     "unmark": "unmark <domain> [...]",
     "export": "",
@@ -2908,6 +2911,9 @@ class Shell:
             opts = list(SETTABLE)
         elif words[0] == "clear":
             opts = ["all", *CLEAR, "-y"]
+        elif words[0] == "summary":
+            opts = (list(SUMMARIES) + ["all"] if len(words) < 2 or (len(words) == 2 and not line.endswith(" "))
+                    else []) + list(KEYWORDS[1:])
         elif words[0] in ("ls", "recheck", "enrich"):
             opts = list(KEYWORDS[1:])
         elif words[0] in ("export", "md"):
@@ -3006,6 +3012,87 @@ class Shell:
             print(c("  bye. jujur dongo.", "yellow"))
 
 
+# --- summary -----------------------------------------------------------
+ST_ORDER = ["up", "redirected", "forbidden", "not-found", "error", "down", "filtered", "pending"]
+ST_COL = {**ST_COLOR, "filtered": "gray", "pending": "yellow"}
+
+
+def st_counts(rows):
+    from collections import Counter
+    n = Counter(st_word(r["live status"]) or "pending" for r in rows)
+    return {k: n[k] for k in ST_ORDER + sorted(set(n) - set(ST_ORDER)) if n[k]}
+
+
+def stacked_bar(cnt, w=20):
+    """one bar, each status gets blocks in its color (at least 1 if present)"""
+    tot = sum(cnt.values()) or 1
+    cells = {k: max(1, round(v * w / tot)) for k, v in cnt.items()}
+    while sum(cells.values()) > w:
+        k = max(cells, key=cells.get)
+        cells[k] -= 1
+    return "".join(c("█" * v, ST_COL.get(k, "gray")) for k, v in cells.items()) + c("░" * (w - sum(cells.values())), "gray")
+
+
+def bar(v, tot, w=20, col="green"):
+    k = round(v * w / tot) if tot else 0
+    return c("█" * k, col) + c("░" * (w - k), "gray")
+
+
+def joined(parts):
+    """[(text, color...)] -> 'a · b' with dim dots"""
+    return c(" · ", "dim").join(c(t, *cols) for t, *cols in parts)
+
+
+def sline(label, body):
+    out(f"  {c(label.ljust(10), 'bold')} {body}")
+
+
+def sum_overview(rows):
+    days = sorted(r["found at (WIB)"][:10] for r in rows if r["found at (WIB)"])
+    sline("tracker", c(str(len(rows)), "bold") + " rows" +
+          (c(f" · {days[0]} → {days[-1]}", "dim") if days else ""))
+    cnt = st_counts(rows)
+    sline("status", stacked_bar(cnt) + " " + joined([(f"{k} {v}", ST_COL.get(k, "gray")) for k, v in cnt.items()]))
+    from collections import Counter
+    cats = Counter(r["category"] for r in rows)
+    sline("category", joined([(f"{k} {v}", "bold") for k, v in cats.most_common() if k] +
+                             ([(f"(blank) {cats['']}", "dim")] if cats[""] else [])))
+    sc = [int(r["score"]) for r in rows if r["score"]]
+    hi, mid = sum(x >= 6 for x in sc), sum(3 <= x < 6 for x in sc)
+    sline("score", joined([(f"≥6 {hi}", "red", "bold"), (f"3-5 {mid}", "yellow")] +
+                          ([(f"<3 {len(sc) - hi - mid}", "dim")] if len(sc) - hi - mid else []) +
+                          ([(f"none {len(rows) - len(sc)}", "dim")] if len(rows) - len(sc) else [])))
+    cc = Counter(country(r) for r in rows)
+    sline("country", joined([(f"{k.lower() if '/' not in k else k} {v}", "bold") for k, v in cc.most_common() if k] +
+                            ([(f"none {cc['']}", "dim")] if cc[""] else [])))
+    ready = sum(st_word(r["live status"]) == "up" and not r["submitted"] for r in rows)
+    sline("submit", joined([(f"{ready} ready", "green"), (f"{sum(bool(r['submitted']) for r in rows)} submitted", "dim")]))
+    sline("more", c(" | ", "dim").join(c(f"summary {k}", "bold") if i == 0 else c(k, "bold")
+                                       for i, k in enumerate(SUMMARIES)))
+
+
+def sum_status(rows):
+    cnt, tot = st_counts(rows), len(rows)
+    for k, v in cnt.items():
+        out(f"  {c(k.ljust(11), ST_COL.get(k, 'gray'))} {str(v).rjust(6)}  "
+            f"{bar(v, tot, col=ST_COL.get(k, 'gray'))}  {c(f'{v * 100 // tot}%'.rjust(4), 'dim')}")
+    out(c(f"  {tot} rows", "dim"))
+
+
+SUMMARIES = {"status": sum_status}
+
+
+def cmd_summary(args):
+    kind = args[0] if args and args[0] in SUMMARIES else None
+    rest = args[1:] if kind or args[:1] == ["all"] else args
+    rows = filter_rows(ordered(load()), rest)
+    if rows is None:
+        return
+    if not rows:
+        return out(c("  (nothing)", "dim"))
+    (SUMMARIES[kind] if kind else sum_overview)(rows)
+
+
 def interactive(quiet=False):
     Shell(quiet).loop()
 
@@ -3019,6 +3106,7 @@ COMMANDS = {
     "add": (lambda a: cmd_add(a), "add + verify domains"),
     "ls": (cmd_ls, "list tracked domains [up|down|new|score>=6|<text>] (same filters as export)"),
     "show": (cmd_show, "every field for one domain"),
+    "summary": (cmd_summary, "colored overview [kind] [filter] · kinds: status kw infra country ct domain ip"),
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),

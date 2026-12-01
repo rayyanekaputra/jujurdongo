@@ -1,0 +1,56 @@
+import re
+
+import jujurdongo as j
+from conftest import row
+
+
+def track(*rs):
+    j.save({r["domain"]: r for r in rs})
+
+
+def base():
+    track(row("a.com", live_status="up 200", score="6", category="judi", found_at_wib="2026-11-29 10:00",
+              title="Situs Slot Gacor Indonesia Terpercaya"),
+          row("b.xyz", live_status="down", score="3", found_at_wib="2026-12-01 09:00"),
+          row("c.site", live_status="redirected 301 → x.com", score="4", submitted="yes"),
+          row("d.com", score="1"))
+
+
+def test_overview(iso, capsys):
+    base()
+    j.cmd_summary([])
+    o = capsys.readouterr().out
+    assert "4 rows · 2026-11-29 → 2026-12-01" in o
+    assert re.search(r"status +\S+ up 1 · redirected 1 · down 1 · pending 1", o)
+    assert "judi 1 · (blank) 3" in o
+    assert "≥6 1 · 3-5 2 · <3 1" in o
+    assert "1 ready · 1 submitted" in o
+    assert "more       summary status" in o
+
+
+def test_overview_filtered_and_all(iso, capsys):
+    base()
+    j.cmd_summary(["up"])
+    assert "1 rows" in capsys.readouterr().out
+    j.cmd_summary(["all", "down"])
+    assert "1 rows" in capsys.readouterr().out
+
+
+def test_status_kind(iso, capsys):
+    base()
+    j.cmd_summary(["status"])
+    o = capsys.readouterr().out
+    assert re.search(r"up +1  █{5}░{15}   25%", o)
+    assert "4 rows" in o
+    j.cmd_summary(["status", "score>=4"])
+    assert "2 rows" in capsys.readouterr().out
+
+
+def test_nothing(iso, capsys):
+    j.cmd_summary([])
+    assert "(nothing)" in capsys.readouterr().out
+
+
+def test_stacked_bar_width():
+    assert len(j.stacked_bar({"up": 1, "down": 999})) == 20
+    assert len(j.stacked_bar({k: 1 for k in j.ST_ORDER})) == 20
