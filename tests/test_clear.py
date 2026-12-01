@@ -47,3 +47,15 @@ def test_shell_refuses_while_ct_runs(iso, monkeypatch):
     monkeypatch.setattr(sh, "ct_running", lambda: True)
     sh.do_clear(["-y"])
     assert j.TRACKER.exists()
+
+
+def test_clear_asks_twice(iso, monkeypatch):
+    seed(iso)
+    asked = []
+    answers = iter(["y", ""])          # yes, then enter on the second question = no
+    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or next(answers))
+    j.cmd_clear([])
+    assert j.TRACKER.exists() and len(asked) == 2 and "ARE YOU REALLY SURE? THIS IS NO UNDO" in asked[1]
+    monkeypatch.setattr("builtins.input", lambda q: "y")
+    j.cmd_clear([])
+    assert not j.TRACKER.exists()

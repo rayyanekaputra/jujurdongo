@@ -2499,7 +2499,8 @@ def cmd_clear(args):
         fs = [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
         size = sum(f.stat().st_size for f in fs)
         out(f"  {c('✗', 'red')} {p.relative_to(ROOT)}  {c(f'{len(fs)} file(s), {size / 1024:.0f} KB', 'dim')}")
-    if not confirm("delete these? no undo", args):
+    if not confirm("delete these? no undo", args) or \
+            not confirm(c("ARE YOU REALLY SURE? THIS IS NO UNDO", "red", "bold"), args):
         return out(c("  cancelled", "dim"))
     with LOCK:
         for p in paths:
