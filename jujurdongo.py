@@ -3183,7 +3183,36 @@ def sum_ct(rows):
         sline("last 24h", c(spark, "magenta") + c(f" · {sum(hours.values())} · peak {hi}/h", "dim"))
 
 
-SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra, "country": sum_country, "ct": sum_ct}
+def family(domain):
+    """'slotgacor88.xyz', 'slotgacor-vip.com' -> 'slotgacor' (letters before the first digit or dash)"""
+    m = re.match(r"[a-z]+", registrable(domain).split(".")[0])
+    return m.group(0) if m else ""
+
+
+def sum_domain(rows):
+    from collections import Counter
+    doms = [r["domain"] for r in rows]
+    regs = {d: registrable(d) for d in doms}
+    tld = Counter("." + regs[d].split(".", 1)[1] for d in doms if "." in regs[d])
+    sline("tld", joined(top_parts(tld, 6, "bold")))
+    subs = [d[:-len(regs[d]) - 1] for d in doms if d != regs[d]]
+    sline("depth", joined([(f"bare {len(doms) - len(subs)}",), (f"sub {len(subs)}", "dim")]))
+    if subs:
+        sw = Counter(x.split(".")[0] for x in subs)
+        sline("sub word", joined([(f"{k} {v}", "red" if score(k) else "") for k, v in sw.most_common(6)]))
+    names = [regs[d].split(".")[0] for d in doms]
+    ln = Counter("≤12" if len(n) <= 12 else "13-20" if len(n) <= 20 else ">20" for n in names)
+    sline("length", joined([(f"{k} {ln[k]}",) for k in ("≤12", "13-20", ">20") if ln[k]]))
+    dig = [n for n in dict.fromkeys(names) if re.search(r"\d", n)]
+    sline("digits", c(f"with digits {sum(bool(re.search(r'[0-9]', n)) for n in names)}", "yellow") +
+          (c(f" ({', '.join(dig[:3])}…)", "dim") if dig else ""))
+    fam = Counter(family(d) for d in dict.fromkeys(regs.values()))
+    fams = [(f"{k}* ×{v}", "bold") for k, v in fam.most_common() if k and v > 1][:6]
+    sline("families", joined(fams) if fams else c("none (no shared name prefixes)", "dim"))
+
+
+SUMMARIES = {"status": sum_status, "kw": sum_kw, "infra": sum_infra, "country": sum_country, "ct": sum_ct,
+             "domain": sum_domain}
 
 
 def cmd_summary(args):

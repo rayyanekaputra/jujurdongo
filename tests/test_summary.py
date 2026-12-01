@@ -123,3 +123,21 @@ def test_ct_kind(iso, capsys):
 def test_ct_kind_empty(iso, capsys):
     j.cmd_summary(["ct"])
     assert "ct start" in capsys.readouterr().out
+
+
+def test_domain_kind(iso, capsys):
+    track(row("slotgacor88.xyz"), row("slotgacor-vip.com"), row("m.slotgacor99.xyz"), row("toto.co.id"),
+          row("daftar.toto.co.id"), row("averyveryverylongname.com"))
+    j.cmd_summary(["domain"])
+    o = capsys.readouterr().out
+    assert ".xyz 2" in o and ".com 2" in o and ".co.id 2" in o
+    assert "bare 4 · sub 2" in o
+    assert "m 1" in o and "daftar 1" in o
+    assert "≤12 4 · 13-20 1 · >20 1" in o
+    assert "with digits 2" in o
+    assert "slotgacor* ×3" in o and "toto" not in o.split("families")[1]
+
+
+def test_family():
+    assert j.family("slotgacor88.xyz") == j.family("slotgacor-vip.com") == j.family("m.slotgacor.id") == "slotgacor"
+    assert j.family("88slot.com") == ""
