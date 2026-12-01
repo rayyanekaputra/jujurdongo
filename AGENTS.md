@@ -128,6 +128,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 3. More noise tuning (keywords + country rules: check real `country=none` titles and ID/MY ties); multiple CT logs; parallel tile fetching if lag grows
 4. Export in the user's tracker submission format. Open question: should `submission = "up"` also include `redirected` (judol mirrors)? Currently 2xx only
 5. **Very end:** go beyond judol to any scam site (phishing, fake shops, investment fraud…): more keyword sets/categories, not just gambling
-6. **Far future idea:** an MCP server so cheap agents (Haiku, Gemma 2B, …) can generate keywords/regex in a loop: propose buzzwords, `kw test` them against real hits/noise, add the ones that work
+6. **Far future idea:** CPU spikes during verify → GPU? Probably wont help: the load is httpx's threads (TLS handshakes, DNS, parsing) and headless Chrome in the `-ss` pass, which is network/IO-bound work, not math a GPU speeds up. Chrome can already use the GPU for rendering (headless usually turns it off). Try first: lower httpx threads (`-t`) / `--rl`, smaller verify batches, `nice` the httpx process, keep `ss` off for bulk runs.
+7. **Far future idea:** an MCP server so cheap agents (Haiku, Gemma 2B, …) can generate keywords/regex in a loop: propose buzzwords, `kw test` them against real hits/noise, add the ones that work
 
 The user cares a lot about UX in the shell. For new interactive features, show an ASCII mockup of the output first and iterate on it before coding.
