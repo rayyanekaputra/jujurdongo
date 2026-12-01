@@ -2074,19 +2074,18 @@ def stuck(rows=None):
 
 def cmd_pending(args):
     cs, left = pending(), len(stuck())
-    if not cs:
-        out(c("  no pending candidates", "dim"))
-        if left:
-            out(c(f"  {left} in tracker still pending · verify picks them up", "dim"))
-        return
+    if not cs and not left:
+        return out(c("  nothing waiting for verify", "dim"))
     n = int(args[0]) if args and args[0].isdigit() else 30
     for r in cs[:n]:
         s = int(r["score"])
         out(f"  {c(str(s).rjust(2), 'red' if s >= 6 else 'yellow', 'bold')}  {r['domain'].ljust(45)} "
             f"{c(r['keywords'], 'bold')}  {c(r['cert_ts_wib'], 'dim')}")
-    out(c(f"  {len(cs)} pending" + (f" (showing {n})" if len(cs) > n else ""), "dim"))
-    if left:
-        out(c(f"  {left} in tracker still pending · verify picks them up", "dim"))
+    out(c(f"  {len(cs) + left} waiting for verify" + (f" (showing {n})" if len(cs) > n else ""), "dim"))
+    out(c(f"    {len(cs)} new from ct", "dim"))
+    out(c(f"    {left} left from a stopped verify", "dim"))
+    if not cs:
+        out(c("  verify picks up all of them", "dim"))
 
 
 def cmd_verify(args, batch=200):
@@ -2102,9 +2101,9 @@ def cmd_verify(args, batch=200):
             save(rows)
     doms = list(dict.fromkeys([r["domain"] for r in cs] + old))   # new first
     if not doms:
-        return out(c("  no pending candidates", "dim"))
+        return out(c("  nothing waiting for verify", "dim"))
     nb = -(-len(doms) // batch)
-    what = f"{len(cs)} new + {len(old)} left from last time" if old else f"{len(cs)} new"
+    what = f"{len(cs)} new + {len(old)} left from a stopped verify" if old else f"{len(cs)} new"
     out(c(f"  verify: {what}" + (f" → {nb} batches of {batch}" if nb > 1 else ""), "dim"))
     t0, total = time.time(), {}
     for b, i in enumerate(range(0, len(doms), batch), 1):

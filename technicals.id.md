@@ -91,7 +91,7 @@ situsnya **ditujukan** ke negara mana, bukan hostingnya di mana atau siapa yang 
 - `backfill` (default 4 tile) cuma dipakai pas pertama banget jalan. setelah itu lanjut dari `data/state.json`. `--from-tip` loncat ke ujung log.
 - nama yang udah pernah dilihat cuma disimpan di memori, maksimal 2 juta. dedupe antar restart diurus `candidates.csv`.
 - kandidat dihitung pending kalau ada di `candidates.csv`, skornya minimal `min_score`, dan belum masuk tracker.
-- `verify` masukin semuanya ke tracker sebagai `pending` dulu, baru httpx jalan per 200. kalau distop di tengah, sisanya tetep `pending` di tracker: `verify` (atau `run`) berikutnya ikut ngambil itu, setelah yang baru. `pending` nampilin itu sebagai hitungan kedua. outputnya: header (`verify: 312 new + 5788 left from last time → 31 batches of 200`), `[i/N]` per batch plus eta mulai batch 2, hitungan status per batch, terus baris total plus waktunya.
+- `verify` masukin semuanya ke tracker sebagai `pending` dulu, baru httpx jalan per 200. kalau distop di tengah, sisanya tetep `pending` di tracker: `verify` (atau `run`) berikutnya ikut ngambil itu, setelah yang baru. `pending` nampilin satu total, dipecah jadi new from ct + left from a stopped verify. outputnya: header (`verify: 312 new + 5788 left from a stopped verify → 31 batches of 200`), `[i/N]` per batch plus eta mulai batch 2, hitungan status per batch, terus baris total plus waktunya.
 
 di bawah ini walkthrough lengkap gimana jujurdongo ngubah certificate transparency log jadi daftar domain: ct log itu apa, sycamore itu apa, cara query pakai curl, dan persisnya gimana tile binary-nya diparse. semua contoh di bawah output asli dari `mon.sycamore.ct.letsencrypt.org/2027h1/`, diambil 2026-11-29.
 

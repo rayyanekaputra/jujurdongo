@@ -445,7 +445,7 @@ def test_verify_resumes_stuck_rows(iso, monkeypatch, capsys):
     monkeypatch.setattr(j, "verify_domains", lambda doms, quiet=False: seen.extend(doms))
     j.cmd_verify([])
     assert seen == ["new.com", "old1.com", "old2.com"]
-    assert "1 new + 2 left from last time" in capsys.readouterr().out
+    assert "1 new + 2 left from a stopped verify" in capsys.readouterr().out
 
 
 def test_verify_stuck_only(iso, monkeypatch):
@@ -457,13 +457,17 @@ def test_verify_stuck_only(iso, monkeypatch):
 
 
 def test_pending_shows_stuck_count(iso, capsys):
+    j.cmd_pending([])
+    assert "nothing waiting for verify" in capsys.readouterr().out
     j.save(rows(row("old.com"), row("x.com", live_status="down")))
     j.cmd_pending([])
-    assert "1 in tracker still pending · verify picks them up" in capsys.readouterr().out
+    o = capsys.readouterr().out
+    assert "1 waiting for verify" in o and "0 new from ct" in o and "1 left from a stopped verify" in o
+    assert "verify picks up all of them" in o and "no pending" not in o
     write_cands(("new.com", 3))
     j.cmd_pending([])
     o = capsys.readouterr().out
-    assert "1 pending" in o and "1 in tracker still pending" in o
+    assert "2 waiting for verify" in o and "1 new from ct" in o and "1 left from a stopped verify" in o
 
 
 def test_verify_batches_progress(iso, monkeypatch, capsys):
