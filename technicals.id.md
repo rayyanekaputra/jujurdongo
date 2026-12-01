@@ -584,6 +584,8 @@ tiap habis verify (dan pakai `enrich [all] [filter]`), baris yang jawab diisi ko
 
 cuma kolom kosong yang diisi, jadi lookup yang nggak nemu apa-apa dicoba lagi di `enrich` manual berikutnya. `enrich all` ngulang semuanya. sumber yang gagal nge-print satu baris `!` dan kolomnya dibiarin kosong; yang lain tetap jalan. `set enrich off` / `[enrich] auto = false` matiin enrich otomatis habis verify.
 
+progress: header (`enrich: 1204 rows need lookups`), spinner per sumber (`nameserver 412/1204 · domain → ns`, `registrar 88/1204 · server rdap · domain → hasil`, jadi rdap yang lambat keliatan lagi nunggu jeda, bukan nge-hang), satu baris `keisi/N · waktu` per sumber pas kelar, terus ringkasan plus total waktunya.
+
 kolom-kolom ini bisa dipakai di semua filter kayak kolom lain: `ls asn=tencent`, `ls tracking_ids=G-7HQK2XP9LM`, `export nameserver=dnsowl and up`.
 
 privasi: ip target dikirim ke team cymru, domain target ke provider doh dan server rdap registry. nggak ada data soal kamu, dan nggak ada yang nyentuh situs targetnya.

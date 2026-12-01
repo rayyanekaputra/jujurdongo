@@ -1352,11 +1352,10 @@ def doh_ns(domain, cache=None):
 
 def enrich_ns(todo, got, redo, sp):
     cache, fails = {}, 0
-    for r in todo:
+    want = [r for r in todo if redo or not r["nameserver"]]
+    for i, r in enumerate(want, 1):
         d = r["domain"]
-        if r["nameserver"] and not redo:
-            continue
-        sp.msg = f"enriching · ns {d}"
+        sp.msg = f"nameserver {i}/{len(want)} · {d}"
         try:
             ns = doh_ns(d, cache)
         except (OSError, ValueError) as e:
@@ -1367,6 +1366,7 @@ def enrich_ns(todo, got, redo, sp):
             continue
         if ns:
             got[d]["nameserver"] = ns
+        sp.msg = f"nameserver {i}/{len(want)} · {d} → {ns.split(',')[0] if ns else '-'}"
         vlog(f"[enrich] {d}  ns {ns or '-'}")
 
 
@@ -1417,7 +1417,7 @@ def enrich_rdap(todo, got, redo, sp):
     except (OSError, ValueError) as e:
         return err(f"enrich: rdap bootstrap unreachable ({e}) · registrar left blank")
     cache, last, fails = {}, {}, 0
-    for r in want:
+    for i, r in enumerate(want, 1):
         d = r["domain"]
         reg = registrable(d)
         base = servers.get(reg.rsplit(".", 1)[-1])
@@ -1425,7 +1425,8 @@ def enrich_rdap(todo, got, redo, sp):
             vlog(f"[enrich] {d}  no rdap server for .{reg.rsplit('.', 1)[-1]} · registrar blank")
             continue
         if reg not in cache:
-            sp.msg = f"enriching · rdap {reg}"
+            host = urllib.parse.urlsplit(base).hostname or base
+            sp.msg = f"registrar {i}/{len(want)} · {host} · {reg}"
             wait = last.get(base, 0) + S["rdap_delay"] - time.time()
             if wait > 0:
                 time.sleep(wait)
@@ -1442,6 +1443,7 @@ def enrich_rdap(todo, got, redo, sp):
             finally:
                 last[base] = time.time()
             if cache[reg]:
+                sp.msg = f"registrar {i}/{len(want)} · {host} · {reg} → {cache[reg]}"
                 vlog(f"[enrich] {d}  {base} → {cache[reg]}")
         if cache[reg]:
             got[d]["registrar"] = cache[reg]
@@ -1457,10 +1459,20 @@ def enrich(doms, redo=False, quiet=False):
     if not todo:
         return None
     got = {r["domain"]: {} for r in todo}
-    with Spinner(f"enriching {len(todo)} row{'s' * (len(todo) > 1)}…") as sp:
-        enrich_asn(todo, got, redo)
-        enrich_ns(todo, got, redo, sp)
-        enrich_rdap(todo, got, redo, sp)
+    t0, n = time.time(), len(todo)
+    out(c(f"  enrich: {n} row{'s' * (n > 1)} need lookups", "dim"))
+    for key, name, fn in (("asn", "asn", lambda sp: enrich_asn(todo, got, redo)),
+                          ("nameserver", "nameserver", lambda sp: enrich_ns(todo, got, redo, sp)),
+                          ("registrar", "registrar", lambda sp: enrich_rdap(todo, got, redo, sp))):
+        want = sum(1 for r in todo if redo or not r[key])
+        if not want:
+            continue
+        t = time.time()
+        msg = f"{name} · cymru bulk · {want} ip{'s' * (want > 1)}…" if key == "asn" else f"{name} 0/{want}"
+        with Spinner(msg) as sp:
+            fn(sp)
+        filled = sum(1 for r in todo if r[key] and not redo or key in got[r["domain"]])
+        out(c(f"    {name.ljust(10)} {filled}/{n} · {hms(time.time() - t)}", "dim"))
     with LOCK:
         rows = load()
         for d, f in got.items():
@@ -1471,7 +1483,7 @@ def enrich(doms, redo=False, quiet=False):
     n = len(done)
     out(c(f"  enrich: {n} row{'s' * (n > 1)} · " +
           " · ".join(f"{k.split()[0]} {sum(bool(r[k]) for r in done)}/{n}"
-                     for k in ENRICH_COLS + ("tracking ids",)), "dim"))
+                     for k in ENRICH_COLS + ("tracking ids",)) + f" · {hms(time.time() - t0)}", "dim"))
     return got
 
 

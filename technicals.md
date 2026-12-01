@@ -640,6 +640,8 @@ after every verify (and with `enrich [all] [filter]`), rows that answered get th
 
 only blank fields get filled, so a lookup that found nothing gets tried again on the next manual `enrich`. `enrich all` redoes everything. a failing source prints one `!` line and leaves its column blank; the others still run. `set enrich off` / `[enrich] auto = false` turns off the auto run after verify.
 
+progress: a header (`enrich: 1204 rows need lookups`), a spinner per source (`nameserver 412/1204 · domain → ns`, `registrar 88/1204 · rdap server · domain → result`, so a slow rdap stretch reads as throttling, not a hang), one `filled/N · time` line per source when its done, then the summary with the total time.
+
 these columns work in every filter like any other: `ls asn=tencent`, `ls tracking_ids=G-7HQK2XP9LM`, `export nameserver=dnsowl and up`.
 
 privacy: target ips go to team cymru, target domains go to the doh provider and the registries' rdap servers. nothing about you, and none of it touches the target sites.
