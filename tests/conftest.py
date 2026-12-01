@@ -4,7 +4,7 @@ import pytest
 import jujurdongo as j
 
 PATHS = {"DATA": "data", "TRACKER": "data/tracker.csv", "CANDS": "data/candidates.csv",
-         "STATE": "data/state.json", "SHOTS": "data/screenshots", "LINKS_MD": "links.md",
+         "STATE": "data/state.json", "RDAP_BOOT": "data/rdap.json", "SHOTS": "data/screenshots", "LINKS_MD": "links.md",
          "LINKS_TXT": "links.txt", "SUBMISSION": "submission.txt", "CONF": "config",
          "CONF_TOML": "config/config.toml"}
 

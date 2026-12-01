@@ -1,4 +1,9 @@
-"""enrich: asn (team cymru), ns (doh). network is always faked"""
+"""enrich: asn (team cymru), ns (doh), registrar (rdap). network is always faked"""
+import io
+import json
+import os
+import time
+import urllib.error
 import urllib.parse
 
 import pytest
@@ -28,12 +33,32 @@ def cymru(monkeypatch):
 NS = {"a.com": ["ns2.dnsowl.com.", "ns1.dnsowl.com."], "b.com": ["kim.ns.cloudflare.com."]}
 
 
+BOOT = {"services": [[["com", "net"], ["https://rdap.verisign.test/v1/"]],
+                     [["id"], ["https://rdap.pandi.test"]]]}
+RDAP = {"a.com": {"entities": [{"roles": ["registrar"], "handle": "1068",
+                                "vcardArray": ["vcard", [["version", {}, "text", "4.0"],
+                                                         ["fn", {}, "text", "NameSilo, LLC"]]]}],
+                  "events": [{"eventAction": "registration", "eventDate": "2026-11-27T04:05:06Z"},
+                             {"eventAction": "expiration", "eventDate": "2027-11-27T04:05:06Z"}]},
+        "toko.co.id": {"entities": [{"roles": ["registrar"], "handle": "PANDI-7"}], "events": []}}
+
+
 @pytest.fixture(autouse=True)
 def doh(monkeypatch):
-    """fake DoH json api: NS table above, NOERROR with no answer for everything else"""
+    """fake network: DoH json for NS, IANA bootstrap, rdap servers (404 when unknown)"""
     asked = []
+    monkeypatch.setitem(j.S, "rdap_delay", 0)
 
     def fake(url, accept="application/json"):
+        if url == j.RDAP_IANA:
+            asked.append("iana")
+            return BOOT
+        if "/domain/" in url:
+            name = url.rsplit("/", 1)[1]
+            asked.append("rdap " + url)
+            if name not in RDAP:
+                raise urllib.error.HTTPError(url, 404, "not found", {}, io.BytesIO())
+            return RDAP[name]
         q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
         name = q["name"][0]
         asked.append(name)
@@ -72,7 +97,7 @@ def test_enrich_fills_asn_in_one_query(cymru, capsys):
 
 
 def test_enrich_skips_filled_unless_redo(cymru):
-    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD", nameserver="ns.old")})
+    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD", nameserver="ns.old", registrar="Old")})
     assert j.enrich(["a.com"]) is None and cymru == []
     j.enrich(["a.com"], redo=True)
     assert j.load()["a.com"]["asn"] == "AS13335 CLOUDFLARENET, US"
@@ -89,8 +114,8 @@ def test_cymru_down_leaves_blank(monkeypatch, capsys):
 
 
 def test_cmd_enrich_filter_and_all(cymru, capsys):
-    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD", nameserver="ns.old"),
-             "b.com": dict(live_status="up 200", ip="43.153.88.12")})
+    track(**{"a.com": dict(live_status="up 200", ip="104.21.4.10", asn="AS1 OLD", nameserver="ns.old", registrar="Old"),
+             "b.com": dict(live_status="up 200", ip="43.153.88.12", registrar="Old")})
     j.cmd_enrich(["b.com"])
     assert cymru == [["43.153.88.12"]]
     j.cmd_enrich([])
@@ -138,4 +163,53 @@ def test_doh_down_gives_up_after_three(cymru, doh, capsys):
     j.enrich([f"{i}.boom.com" for i in range(5)])
     out = capsys.readouterr().out
     assert "doh unreachable (dns down) · ns left blank" in out
-    assert len(doh) == 6                                # 3 rows × (sub, then boom.com) then stop
+    assert len([a for a in doh if "boom" in a and "rdap" not in a]) == 6                               # 3 rows × (sub, then boom.com) then stop
+
+
+def test_registrable():
+    assert j.registrable("m.www.situs.com") == "situs.com"
+    assert j.registrable("a.toko.co.id") == "toko.co.id"
+    assert j.registrable("situs.id") == "situs.id"
+    assert j.registrable("x.y.co.uk") == "y.co.uk"
+
+
+def test_parse_rdap():
+    assert j.parse_rdap(RDAP["a.com"]) == "NameSilo, LLC · 2026-11-27"
+    assert j.parse_rdap(RDAP["toko.co.id"]) == "PANDI-7"         # no vcard: handle, no date
+    assert j.parse_rdap({}) == ""
+
+
+def test_enrich_fills_registrar(cymru, doh):
+    track(**{"www.a.com": dict(live_status="up 200"), "m.a.com": dict(live_status="up 200"),
+             "x.toko.co.id": dict(live_status="up 200"), "gone.net": dict(live_status="up 200"),
+             "situs.xyz": dict(live_status="up 200")})
+    j.enrich(["www.a.com", "m.a.com", "x.toko.co.id", "gone.net", "situs.xyz"])
+    rows = j.load()
+    assert rows["www.a.com"]["registrar"] == rows["m.a.com"]["registrar"] == "NameSilo, LLC · 2026-11-27"
+    assert rows["x.toko.co.id"]["registrar"] == "PANDI-7"
+    assert rows["gone.net"]["registrar"] == rows["situs.xyz"]["registrar"] == ""   # 404 / no server
+    rd = [a for a in doh if a.startswith("rdap")]
+    assert rd == ["rdap https://rdap.verisign.test/v1/domain/a.com",                # cached per run
+                  "rdap https://rdap.pandi.test/domain/toko.co.id",
+                  "rdap https://rdap.verisign.test/v1/domain/gone.net"]
+    assert json.loads(j.RDAP_BOOT.read_text()) == BOOT
+
+
+def test_rdap_bootstrap_cached_a_week(doh):
+    j.rdap_servers()
+    j.rdap_servers()
+    assert doh.count("iana") == 1
+    old = time.time() - 8 * 86400
+    os.utime(j.RDAP_BOOT, (old, old))
+    assert j.rdap_servers()["id"] == "https://rdap.pandi.test/"
+    assert doh.count("iana") == 2
+
+
+def test_rdap_delay_per_server(cymru, monkeypatch):
+    j.S["rdap_delay"] = 5
+    slept = []
+    monkeypatch.setattr(j.time, "sleep", slept.append)
+    track(**{"a.com": dict(live_status="up 200"), "b.com": dict(live_status="up 200"),
+             "toko.co.id": dict(live_status="up 200")})
+    j.enrich(["a.com", "b.com", "toko.co.id"])
+    assert len(slept) == 1 and 4 < slept[0] <= 5     # only the 2nd verisign call waits

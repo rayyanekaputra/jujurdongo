@@ -17,6 +17,7 @@ DATA = ROOT / "data"
 TRACKER = DATA / "tracker.csv"
 CANDS = DATA / "candidates.csv"
 STATE = DATA / "state.json"
+RDAP_BOOT = DATA / "rdap.json"            # IANA rdap bootstrap cache (tld -> server), refreshed weekly
 SHOTS = DATA / "screenshots"
 LINKS_MD = ROOT / "links.md"
 LINKS_TXT = ROOT / "links.txt"
@@ -33,7 +34,8 @@ S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout"
      "httpx_args": "", "httpx": "", "submission": "up", "min_score": 3,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
      "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": True,
-     "enrich": True, "enrich_timeout": 10, "doh": "https://cloudflare-dns.com/dns-query"}
+     "enrich": True, "enrich_timeout": 10, "doh": "https://cloudflare-dns.com/dns-query",
+     "rdap_delay": 1}
 
 csv.field_size_limit(16 * 1024 * 1024)
 LOCK = threading.RLock()   # guards tracker + candidates when ct runs in a thread
@@ -127,7 +129,7 @@ TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "ba
              ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args", ("httpx", "verbose"): "verbose",
              ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex",
              ("enrich", "auto"): "enrich", ("enrich", "timeout"): "enrich_timeout",
-             ("enrich", "doh"): "doh",
+             ("enrich", "doh"): "doh", ("enrich", "rdap_delay"): "rdap_delay",
              ("output", "submission"): "submission"}
 S.update(keywords="keywords", regex="regex")
 DEFAULT_S.update(keywords="keywords", regex="regex")
@@ -219,7 +221,7 @@ regex = "regex"                             # folder, same idea
 # regex = "regex-experimental.txt"
 
 [enrich]
-auto = true                                 # after each verify: asn (team cymru), ns (doh). free, no key
+auto = true                                 # after each verify: asn (cymru), ns (doh), registrar (rdap). free
 # auto = false                              # only when you type `enrich`
 
 timeout = 10                                # seconds per lookup
@@ -227,6 +229,9 @@ timeout = 10                                # seconds per lookup
 
 doh = "https://cloudflare-dns.com/dns-query"  # nameservers via DNS-over-HTTPS (json api)
 # doh = "https://dns.google/resolve"
+
+rdap_delay = 1                              # seconds between lookups on the same rdap server
+# rdap_delay = 3                            # if a registry starts refusing
 
 [output]
 submission = "up"                           # only live hosts in submission.txt
@@ -1202,9 +1207,14 @@ def cmd_recheck(args):
     verify_domains(doms)
 
 
-# --- enrich: free sources only (team cymru whois, DoH) ------------------
+# --- enrich: free sources only (team cymru whois, DoH, RDAP) ------------
 CYMRU = ("whois.cymru.com", 43)
-ENRICH_COLS = ("asn", "nameserver")
+RDAP_IANA = "https://data.iana.org/rdap/dns.json"
+ENRICH_COLS = ("asn", "nameserver", "registrar")
+# second-level suffixes where the registrable domain has 3 labels (no public-suffix dep)
+SLD = set("""co.id ac.id or.id web.id my.id biz.id sch.id go.id net.id ponpes.id desa.id
+com.br com.au net.au co.uk org.uk com.ph com.my com.sg co.in co.th com.vn com.cn com.tw com.hk
+co.za com.mx com.ar com.tr com.pk com.bd com.ng co.jp co.kr co.nz com.kh com.mm""".split())
 
 
 def first_ip(v):
@@ -1293,6 +1303,83 @@ def enrich_ns(todo, got, redo, sp):
         vlog(f"[enrich] {d}  ns {ns or '-'}")
 
 
+def registrable(domain):
+    p = domain.split(".")
+    return ".".join(p[-3:] if len(p) > 2 and ".".join(p[-2:]) in SLD else p[-2:])
+
+
+def rdap_servers():
+    """tld -> rdap base url, from IANA's bootstrap file (cached in data/rdap.json for 7 days)"""
+    fresh = RDAP_BOOT.exists() and time.time() - RDAP_BOOT.stat().st_mtime < 7 * 86400
+    if not fresh:
+        try:
+            boot = net_json(RDAP_IANA)
+            DATA.mkdir(parents=True, exist_ok=True)
+            atomic_write(RDAP_BOOT, json.dumps(boot))
+            vlog(f"[enrich] rdap bootstrap refreshed ({len(boot.get('services', []))} services)")
+        except (OSError, ValueError) as e:
+            if not RDAP_BOOT.exists():
+                raise
+            vlog(f"[enrich] rdap bootstrap refresh failed ({e}), using the old copy")
+    boot = json.loads(RDAP_BOOT.read_text())
+    return {tld.lower(): urls[0].rstrip("/") + "/" for tlds, urls in boot.get("services", [])
+            for tld in tlds if urls}
+
+
+def parse_rdap(d):
+    """rdap domain json -> 'Registrar · 2026-11-27'"""
+    name = ""
+    for e in d.get("entities") or []:
+        if "registrar" in (e.get("roles") or []):
+            for f in (e.get("vcardArray") or [None, []])[1]:
+                if f and f[0] == "fn":
+                    name = str(f[3]).strip()
+            name = name or str(e.get("handle") or "")
+            break
+    reg = next((ev.get("eventDate", "")[:10] for ev in d.get("events") or []
+                if ev.get("eventAction") == "registration"), "")
+    return " · ".join(x for x in (name, reg) if x)
+
+
+def enrich_rdap(todo, got, redo, sp):
+    want = [r for r in todo if redo or not r["registrar"]]
+    if not want:
+        return
+    try:
+        servers = rdap_servers()
+    except (OSError, ValueError) as e:
+        return err(f"enrich: rdap bootstrap unreachable ({e}) · registrar left blank")
+    cache, last, fails = {}, {}, 0
+    for r in want:
+        d = r["domain"]
+        reg = registrable(d)
+        base = servers.get(reg.rsplit(".", 1)[-1])
+        if not base:
+            vlog(f"[enrich] {d}  no rdap server for .{reg.rsplit('.', 1)[-1]} · registrar blank")
+            continue
+        if reg not in cache:
+            sp.msg = f"enriching · rdap {reg}"
+            wait = last.get(base, 0) + S["rdap_delay"] - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                cache[reg] = parse_rdap(net_json(base + "domain/" + reg, "application/rdap+json"))
+            except urllib.error.HTTPError as e:
+                cache[reg] = ""
+                vlog(f"[enrich] {d}  rdap {base} → {e.code}")
+            except (OSError, ValueError) as e:
+                cache[reg], fails = "", fails + 1
+                vlog(f"[enrich] {d}  rdap failed ({e})")
+                if fails >= 3 and not any("registrar" in g for g in got.values()):
+                    return err(f"enrich: rdap unreachable ({e}) · registrar left blank")
+            finally:
+                last[base] = time.time()
+            if cache[reg]:
+                vlog(f"[enrich] {d}  {base} → {cache[reg]}")
+        if cache[reg]:
+            got[d]["registrar"] = cache[reg]
+
+
 def enrich(doms, redo=False, quiet=False):
     """fill blank enrich columns for answered rows -> {domain: fields}. None if nothing to do"""
     with LOCK:
@@ -1306,6 +1393,7 @@ def enrich(doms, redo=False, quiet=False):
     with Spinner(f"enriching {len(todo)} row{'s' * (len(todo) > 1)}…") as sp:
         enrich_asn(todo, got, redo)
         enrich_ns(todo, got, redo, sp)
+        enrich_rdap(todo, got, redo, sp)
     with LOCK:
         rows = load()
         for d, f in got.items():
@@ -2156,7 +2244,7 @@ HELP = """  {adding}
     pending [N]           list CT candidates not yet verified
     verify                httpx on all pending
     recheck [filter]      re-verify tracked domains, e.g. recheck down
-    enrich [filter]       fill asn + ns (free lookups) · enrich all redoes filled rows
+    enrich [filter]       fill asn, ns, registrar (free) · enrich all redoes filled rows
 
   {tracker}
     ls [filter]           up | down | new | score>=6 | match=gacor | <text> (same as export)
@@ -2199,7 +2287,7 @@ HELP_CMD = {
     "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server [+ ss/mc/ms/proxy settings]",
     "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
-    "enrich": "enrich [all] [filter]\n  fills asn + nameserver for rows that answered (team cymru whois, DoH; free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
+    "enrich": "enrich [all] [filter]\n  fills asn, nameserver, registrar for rows that answered\n  (team cymru whois, DoH, RDAP; all free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
     "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
@@ -2663,7 +2751,7 @@ COMMANDS = {
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
     "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
-    "enrich": (cmd_enrich, "fill asn + ns for answered rows [filter] (enrich all = redo filled)"),
+    "enrich": (cmd_enrich, "fill asn + ns + registrar for answered rows [filter] (enrich all = redo filled)"),
     "export": (cmd_export, "write links.md / links.txt / submission.txt [only up | cat=judi AND mc=200]"),
     "md": (cmd_export, "alias of export"),
     "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots] [-y]"),
