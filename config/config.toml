@@ -82,6 +82,8 @@ keywords = "keywords"                       # folder in config/: every *.txt in 
 regex = "regex"                             # folder, same idea
 # regex = "regex-experimental.txt"
 
+country = "country"                         # folder: <cc> <regex> per line, votes on the page title
+
 [output]
 submission = "up"                           # only live hosts in submission.txt
 # submission = "all"                        # every tracked host

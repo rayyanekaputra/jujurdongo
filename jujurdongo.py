@@ -127,13 +127,13 @@ TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "ba
              ("httpx", "path"): "httpx", ("httpx", "ss"): "ss", ("httpx", "st"): "st",
              ("httpx", "mc"): "mc", ("httpx", "ms"): "ms", ("httpx", "proxy"): "proxy",
              ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args", ("httpx", "verbose"): "verbose",
-             ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex",
+             ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex", ("scoring", "country"): "country",
              ("enrich", "auto"): "enrich", ("enrich", "timeout"): "enrich_timeout",
              ("enrich", "doh"): "doh", ("enrich", "rdap_delay"): "rdap_delay",
              ("output", "submission"): "submission"}
-S.update(keywords="keywords", regex="regex")
-DEFAULT_S.update(keywords="keywords", regex="regex")
-SRC.update(keywords="default", regex="default")
+S.update(keywords="keywords", regex="regex", country="country")
+DEFAULT_S.update(keywords="keywords", regex="regex", country="country")
+SRC.update(keywords="default", regex="default", country="default")
 CHECK = []                               # (lvl, name, detail, hint) from the last load_config()
 
 DEFAULT_TOML = '''# jujurdongo config
@@ -219,6 +219,8 @@ keywords = "keywords"                       # folder in config/: every *.txt in 
 
 regex = "regex"                             # folder, same idea
 # regex = "regex-experimental.txt"
+
+country = "country"                         # folder: <cc> <regex> per line, votes on the page title
 
 [enrich]
 auto = true                                 # after each verify: asn (cymru), ns (doh), registrar (rdap). free
@@ -402,7 +404,7 @@ def settings_box(changed=()):
 
 def rules_box():
     lines = []
-    for key, unit in (("keywords", "words"), ("regex", "patterns")):
+    for key, unit in RULE_UNIT.items():
         ok = [(n, d) for lvl, n, d, _ in CHECK if lvl == "ok" and n.startswith(key + "/")]
         if not ok:
             lines.append(f"{c((key + '/').ljust(10), 'dim')} {c('none → built-in defaults', 'gray')}")
@@ -433,7 +435,7 @@ def cmode_block():
         f"    {lab('change')} {b('set <key> <value>')}{dot}{b('unset <key>')} {d('(back to what it was on entry)')}",
         f"    {lab('rules')} {b('kw')}{dot}{b('kw test <d…>')}{dot}{b('kw add/rm/re …')}",
         f"    {lab('utilities')} {b('check')} {d('(reload files from disk)')}{dot}{b('save')}{dot}"
-        f"{b('reset [toml|kw|re]')}{dot}{b('help')}",
+        f"{b('reset [toml|kw|re|country]')}{dot}{b('help')}",
         f"    {lab('finish')} {b('q')} {d('(unsaved changes stay for this session)')}"])
 
 
@@ -453,11 +455,11 @@ def cmd_config(args):
         if KW_SRC[0] == "edited" or RX_SRC[0] == "edited":
             cmd_kw(["save"])
     elif sub == "reset":
-        what = rest or ["toml", "kw", "re"]
-        if any(w not in ("toml", "kw", "re") for w in what):
-            return err("usage: config reset [toml|kw|re …] [-y]")
+        what = rest or ["toml", "kw", "re", "country"]
+        if any(w not in ("toml", "kw", "re", "country") for w in what):
+            return err("usage: config reset [toml|kw|re|country …] [-y]")
         files = {"toml": (CONF_TOML, lambda: DEFAULT_TOML), "kw": (base_file("keywords"), kw_text),
-                 "re": (base_file("regex"), re_text)}
+                 "re": (base_file("regex"), re_text), "country": (base_file("country"), cc_text)}
         names = ", ".join(files[w][0].name for w in what)
         if not confirm(f"reset {names} to defaults? (backup → *.bak)", args):
             return out(c("  cancelled", "dim"))
@@ -466,6 +468,7 @@ def cmd_config(args):
                 S[k], SRC[k] = DEFAULT_S[k], "default"
             files["kw"] = (base_file("keywords"), kw_text)   # paths may have changed back
             files["re"] = (base_file("regex"), re_text)
+            files["country"] = (base_file("country"), cc_text)
         for w in what:
             p, make = files[w]
             backup(p)
@@ -474,7 +477,7 @@ def cmd_config(args):
             out(f"  {c('✓', 'green')} reset {p.relative_to(ROOT) if p.is_relative_to(ROOT) else p}")
         load_config()
     else:
-        err("usage: config [show | check | save | reset [toml|kw|re] [-y]]")
+        err("usage: config [show | check | save | reset [toml|kw|re|country] [-y]]")
 
 
 # --- domains -----------------------------------------------------------
@@ -649,13 +652,15 @@ EXPORT_TIP = "export only up · export only judi · export cat=judi AND mc=200 �
 
 
 def query_keys():
-    return ["mc", "cat"] + [k.replace(" ", "_") for k in COLS if k != "category"]
+    return ["mc", "cat", "country"] + [k.replace(" ", "_") for k in COLS if k != "category"]
 
 
 def key_col(k):
     k = k.lower()
     if k in KEY_ALIAS:
         return KEY_ALIAS[k]
+    if k == "country":
+        return "country"
     col = k.replace("_", " ")
     if col in COLS:
         return col
@@ -724,6 +729,9 @@ def term_matches(r, term, loose=False):
         return len(p) > 1 and p[0] in ANSWERED and p[1] in v.split(",")
     if col == "category":
         return r["category"].lower() == v.lower()
+    if col == "country":
+        got = country(r).lower().split("/") if country(r) else ["none"]
+        return any(x in got for x in v.lower().strip("\"'").split(","))
     if col.startswith("score") and col[5:] in OPS:
         s, n = int(r["score"] or 0), int(v)
         return {">=": s >= n, "<=": s <= n, "=": s == n, ">": s > n, "<": s < n}[col[5:]]
@@ -1461,6 +1469,24 @@ DEFAULT_RE = [("strong", r"(?<![a-z])jp\d"), ("strong", r"(?<![a-z])rtp"),
               ("title", r"slot|gacor|togel|toto|judi|casino|kasino|poker|maxwin|"
                         r"taruhan|sbobet|rtp|jackpot|scatter|bandar|bola")]
 KINDS = ("strong", "weak", "noise", "title")
+# country the site serves (not where it's hosted): one vote per matching line on the title
+DEFAULT_CC = [("id", r"\b(?:terpercaya|gampang|gratis|uang|banget|link alternatif|tanpa potongan|anti rungkad)\b"),
+              ("id", r"\b(?:rp|idr|rupiah|\d+rb)\b"), ("id", r"\b(?:dana|ovo|gopay|qris|linkaja|pulsa)\b"),
+              ("id", r"\b(?:indonesia|indo)\b"),
+              ("my", r"\b(?:percuma|wang|boleh|sahaja|kedai)\b"), ("my", r"\b(?:rm\d*|myr|ringgit)\b"),
+              ("my", r"\b(?:touch.?n.?go|tng|duitnow)\b"), ("my", r"\bmalaysia\b"),
+              ("th", r"[\u0E00-\u0E7F]"),
+              ("vn", r"[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]"),
+              ("kh", r"[\u1780-\u17FF]"), ("mm", r"[\u1000-\u109F]"), ("cn", r"[\u4e00-\u9fff]"),
+              ("in", r"[\u0900-\u097F]"), ("in", r"\b(?:satta|matka|upi|paytm)\b|₹"),
+              ("ph", r"\b(?:gcash|philippines|pinoy)\b|₱"), ("br", r"\b(?:pix|cassino|bônus)\b|r\$")]
+# cc tlds that are really used as generic ones: no vote
+GENERIC_TLD = set("io co me tv cc ws to ai gg fm am ly so sh im la ac vc pw st gl bz nu ms tk ml ga cf gq".split())
+CC = list(DEFAULT_CC)
+CC_SRC = ["default"]
+_CC = {}
+RESET_NAME = {"keywords": "kw", "regex": "re", "country": "country"}
+RULE_UNIT = {"keywords": "words", "regex": "patterns", "country": "rules"}
 KW, RX = list(DEFAULT_KW), list(DEFAULT_RE)    # active sets; kw command edits these
 KW_SRC, RX_SRC = ["default"], ["default"]
 _SCORE = {}
@@ -1497,6 +1523,53 @@ def re_text(rx=None):
     return "\n".join(head + body) + "\n"
 
 
+def cc_text(cc=None):
+    cc = DEFAULT_CC if cc is None else cc
+    head = ["# <cc> <pattern>   cc: 2-letter country code (id, my, th…) · pattern: raw Python regex",
+            "# matched case-insensitively against the page title. each matching line = 1 vote,",
+            "# most votes wins, a tie shows both (ID/MY). a country-code tld (.id, co.id, .th) adds 1 vote.",
+            "# every *.txt in this folder is loaded and merged. this one is the editable base.",
+            "#   reset: `config reset country` (old file backed up to base.txt.bak)"]
+    body, prev = [], None
+    for k, p in cc:
+        if k != prev:
+            body.append("")
+        body.append(f"{k} {p}")
+        prev = k
+    return "\n".join(head + body) + "\n"
+
+
+def cc_rules():
+    """[(cc, compiled)] for the current CC, cached on _VER"""
+    if _CC.get("ver") != _VER[0]:
+        _CC.clear()
+        _CC.update(ver=_VER[0], rules=[(k, re.compile(p, re.I)) for k, p in CC])
+    return _CC["rules"]
+
+
+def country_votes(r):
+    """-> {cc: [why…]} from the title rules + a country-code tld"""
+    votes = {}
+    t = r.get("title") or ""
+    for k, rx in cc_rules():
+        m = rx.search(t) if t else None
+        if m:
+            votes.setdefault(k, []).append(m.group(0).lower())
+    tld = r["domain"].rstrip(".").rsplit(".", 1)[-1].lower()
+    if len(tld) == 2 and tld.isalpha() and tld not in GENERIC_TLD:
+        votes.setdefault(tld, []).append("." + tld)
+    return votes
+
+
+def country(r):
+    """'ID', 'ID/MY' on a tie, '' when nothing voted"""
+    v = country_votes(r)
+    if not v:
+        return ""
+    top = max(len(x) for x in v.values())
+    return "/".join(sorted(k.upper() for k, x in v.items() if len(x) == top))
+
+
 FROM = {}                                      # (kind/weight, word/pattern) -> file it came from
 
 
@@ -1528,7 +1601,8 @@ def load_scoring():
     a single file also works. nothing there -> built-in defaults."""
     FROM.clear()
     for key, parse, dflt, dst, src in (("keywords", parse_kw, DEFAULT_KW, KW, KW_SRC),
-                                       ("regex", parse_re, DEFAULT_RE, RX, RX_SRC)):
+                                       ("regex", parse_re, DEFAULT_RE, RX, RX_SRC),
+                                       ("country", parse_cc, DEFAULT_CC, CC, CC_SRC)):
         path = scoring_path(key)
         files = sorted(path.glob("*.txt")) if path.is_dir() else [path] if path.is_file() else []
         if not files:
@@ -1536,7 +1610,7 @@ def load_scoring():
             src[0] = "default"
             std = path == CONF / key
             CHECK.append(("dflt" if std else "warn", rule_label(path) + ("/" if std else ""),
-                          "missing → defaults", f"config reset {'kw' if key[0] == 'k' else 're'}"))
+                          "missing → defaults", f"config reset {RESET_NAME[key]}"))
             continue
         merged = []
         for f in files:
@@ -1546,7 +1620,7 @@ def load_scoring():
             for x in new:
                 FROM[x] = f.name
             label = rule_label(f)
-            CHECK.append(("ok", label, f"ok ({len(items)} {'words' if key[0] == 'k' else 'patterns'})", ""))
+            CHECK.append(("ok", label, f"ok ({len(items)} {RULE_UNIT[key]})", ""))
             CHECK.extend(("warn", label, b, "skipped") for b in bad)
         dst[:], src[0] = merged, "file"
     _VER[0] += 1
@@ -1564,6 +1638,25 @@ def parse_kw(text):
             items.append((3, parts[0].lower()))
         else:
             bad.append(f"line {n}: want '<0|1|3> <word>'")
+    return items, bad
+
+
+def parse_cc(text):
+    """country rules: '<cc> <regex>' per line -> [(cc, pattern)]"""
+    items, bad = [], []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2 or not re.fullmatch(r"[a-z]{2}", parts[0]):
+            bad.append(f"line {n}: want '<cc> <pattern>' (cc = 2 lowercase letters)")
+            continue
+        try:
+            re.compile(parts[1].strip())
+        except re.error as e:
+            bad.append(f"line {n}: bad regex ({e})")
+            continue
+        items.append((parts[0], parts[1].strip()))
     return items, bad
 
 
@@ -2335,7 +2428,7 @@ HELP = """  {adding}
     config                show settings + where each came from (default/toml/flag/set)
     config check          re-run the config check
     config save           write current settings to config/config.toml
-    config reset [toml|kw|re]   restore defaults (backup → config/*.bak)
+    config reset [toml|kw|re|country]   restore defaults (backup → config/*.bak)
     kw                    show keywords + regex
     kw add strong a,b     add words (weak | noise too)
     kw rm a b             remove words / patterns
@@ -2361,7 +2454,7 @@ HELP_CMD = {
     "export": "",
     "md": "",
     "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
-    "config": "config [show | check | save | reset [toml|kw|re] [-y]]\n  no args in the shell = config mode: health, settings, rules, warnings in one place.\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
+    "config": "config [show | check | save | reset [toml|kw|re|country] [-y]]\n  no args in the shell = config mode: health, settings, rules, warnings in one place.\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
     "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset | rescore]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.\n  kw rescore fills score + match for tracker rows that have none (others are left as is).",
     "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + every exported links-*/submission-* file · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
