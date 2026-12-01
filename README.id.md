@@ -36,6 +36,8 @@ nama filenya ada timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disub
 
 habis verify, baris yang hidup otomatis diisi asn, nameserver, registrar + tanggal dibuat, sama tracking id (ga/gtm/fb pixel). semua dari sumber gratis (team cymru, dns-over-https, rdap), nggak pakai api key. `enrich` buat ngisi yang kosong manual, `show <domain>` buat lihat, dan bisa difilter: `ls asn=tencent`.
 
+`summary` nampilin ringkasan tracker yang berwarna. `summary kw`, `infra`, `country`, `ct`, `domain`, `ip` sama `status` lebih detail, dan semuanya bisa difilter kayak `ls` (`summary ip judi`).
+
 `ls` sama tabel export juga ada kolom country: situsnya ditujukan ke negara mana (bukan hostingnya di mana), ditebak dari judul halaman sama tld negara (`.id`, `.th`…). bisa difilter: `ls up and score>3 and country=id`. aturannya di `config/country/`, satu `<cc> <regex>` per baris, sama konsepnya: taruh `.txt` baru aja.
 
 ## aturan

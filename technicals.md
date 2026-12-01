@@ -25,6 +25,7 @@ its all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptograp
 ./jujurdongo.py enrich [all] [filter] fill asn, nameserver, registrar (runs after verify too)
 ./jujurdongo.py ls [filter]          same filters as export (up, score>=6, match=gacor, judi or pending…) or <text>; shows the score, country, which keywords hit, and infra (asn · registrar · domain age)
 ./jujurdongo.py show <domain>        every column for one domain
+./jujurdongo.py summary [kind] [f]   colored overview. kinds: status (bars), kw (hits/up% per keyword, spot noise), infra (asn, registrar, age, shared tracking ids), country (+ top titles with no country), ct (candidates per day, last 24h), domain (tld, subs, name families), ip (rows per ip, shared non-cdn ips first). same filters as ls; summary all <f> forces a filter
 ./jujurdongo.py mark / unmark <d...> flag as submitted
 ./jujurdongo.py export [filter]      write stamped links-*.md/.txt + submission-*.txt (md = alias)
 ./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re|country] [-y]

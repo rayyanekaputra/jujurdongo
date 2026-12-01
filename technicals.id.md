@@ -25,6 +25,7 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py enrich [all] [filter] isi asn, nameserver, registrar (jalan otomatis habis verify juga)
 ./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor, country, keyword yang kena, dan infra (asn · registrar · umur domain) ikut tampil
 ./jujurdongo.py show <domain>        semua kolom buat satu domain
+./jujurdongo.py summary [kind] [f]   ringkasan berwarna. kind: status (bar), kw (hits/up% per keyword, buat nyari noise), infra (asn, registrar, umur, tracking id yang dipake bareng), country (+ judul teratas yang nggak ada country-nya), ct (kandidat per hari, 24 jam terakhir), domain (tld, sub, keluarga nama), ip (baris per ip, ip non-cdn yang dipake bareng di atas). filter sama kayak ls; summary all <f> maksa jadi filter
 ./jujurdongo.py mark / unmark <d...> tandain udah disubmit
 ./jujurdongo.py export [filter]      tulis links-*.md/.txt + submission-*.txt yang distempel (md = alias)
 ./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re|country] [-y]
