@@ -14,6 +14,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 - No manual browsing of targets. Verification goes through httpx (and urlscan) only.
 
 ## How the user works
+- Writes casual. In user-facing text we write (docs, output, headers) skip apostrophes: `dont`, `doesnt`, `thats`, `its`.
 - Quick drafts and iteration. Make minimal changes. Don't refactor just for its own sake.
 - **Don't add dependencies without asking.** The current runtime deps are the stdlib, `cryptography`, and the external `httpx` binary. `pytest` is the one approved **dev-only** dep (tests only; the tool never imports it).
 - An analogy ("kinda like suricata rules") describes the concept, not a spec. Plan the smallest change that keeps the existing formats.
@@ -38,7 +39,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/rdap.json` | IANA RDAP bootstrap cache (tld → server), refreshed after 7 days |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat |
 | `data/.history` | interactive readline history |
-| `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Header (`export_header()`): banner art, date · time WITA · day, filter, "curated by rayyanekaputra". Never edit by hand |
+| `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Header (`export_header()`): banner art, right column = description, then date · time WITA · day, filter, "curated by rayyanekaputra". Never edit by hand |
 | `links-<stamp>.txt` | the same table as plain text, space-aligned |
 | `submission-<stamp>.txt` | what gets submitted to IMPHNEN: hostnames only (domains + subdomains, no paths/queries), one per line |
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |

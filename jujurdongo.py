@@ -621,12 +621,19 @@ WITA = timezone(timedelta(hours=8))
 
 
 def export_header(label=""):
-    """ascii art + date/time WITA + day + filter + credit, top of links.md / links.txt"""
+    """top of links.md / links.txt: ascii art with description + date/filter/credit in a right column"""
     now = datetime.now(WITA)
-    return [*BANNER.strip("\n").splitlines(), "",
-            f"  {now:%Y-%m-%d · %H:%M} WITA · {now:%A}",
-            f"  filter: {label or 'none (all rows)'}",
-            "  curated by rayyanekaputra"]
+    right = ['"jujur dongo" — dont lie, idiot',
+             "finds judol (online gambling) domains",
+             "CT logs → keyword scoring → httpx verify",
+             "",
+             f"{now:%Y-%m-%d · %H:%M} WITA · {now:%A}",
+             f"filter: {label or 'none (all rows)'}",
+             "curated by rayyanekaputra"]
+    art = BANNER.strip("\n").splitlines()
+    art += [""] * (len(right) - len(art))
+    w = max(map(len, art)) + 8
+    return [(a.ljust(w) + r).rstrip() for a, r in zip(art, right)]
 
 
 def export(rows, label="", stamp=None):
