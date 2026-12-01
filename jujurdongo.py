@@ -2505,60 +2505,64 @@ GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
          ("config save/reset", "persist settings to config/config.toml"),
          ("help · about · q", "")]
 
-HELP = """  {adding}
-    <domain> [...]        add + verify (urls, commas, newlines ok)
-    add <domain> [...]    same, explicit
+def ex_line(*cmds, indent=4):
+    """example: line, cyan label, bold green commands, dim dots"""
+    return " " * indent + c("example:", "cyan") + "  " + c("   ·   ", "dim").join(c(x, "green", "bold") for x in cmds)
 
-  {ct}
-    ct start              start poller in background
-    ct stop               stop it
-    ct status             log, position, lag, names seen, hits
 
-  {verify}
-    pending [N]           list CT candidates not yet verified
-    verify                httpx on all pending
-    recheck [filter]      re-verify tracked domains, e.g. recheck down
-    enrich [filter]       fill asn, ns, registrar (free) · enrich all redoes filled rows
+HELP_SECTIONS = [
+    ("find", [("ct start · stop · status", "watch CT logs for new judol-looking domains"),
+              ("pending", "CT hits waiting for verify"),
+              ("<domain> …", "add domains yourself (urls ok, commas ok)")],
+     ["ct start", "situs-gacor.com m.situs.com"]),
+    ("check", [("verify", "httpx on everything pending"),
+               ("recheck <filter>", "re-run httpx on tracked rows"),
+               ("enrich <filter>", "fill asn · nameserver · registrar")],
+     ["verify", "recheck down", "enrich up"]),
+    ("look", [("ls <filter>", "list rows"),
+              ("show <domain>", "every field for one domain"),
+              ("summary [kind] <filter>", "colored overview · kinds: status kw infra country ct domain ip")],
+     ["ls up and score>=6", "show situs-gacor.com", "summary kw"]),
+    ("submit", [("export", "export mode: build a filter step by step, then go"),
+                ("mark · unmark <domain>", "flag as submitted to IMPHNEN")],
+     ["export → up → judi → go", "mark situs-gacor.com"]),
+    ("tune", [("set", "session settings (ss, mc, proxy, min-score, verbose …)"),
+              ("config", "config mode: health, settings, save, reset"),
+              ("kw", "keywords + regex: add rm test save rescore")],
+     ["set ss on", "kw test slot88.com", "config save"]),
+]
 
-  {tracker}
-    ls [filter]           up | down | new | score>=6 | match=gacor | <text> (same as export)
-    show <domain>         every field for one domain
-    summary [kind] [filter]  colored overview · kinds: status kw infra country ct domain ip
-    mark <domain> [...]   flag submitted
-    unmark <domain>       undo
-    export                export mode: filter step by step, then go (submission.txt → IMPHNEN)
-    export <filter>       one-liner, writes right away: only up · cat=judi AND mc=200 · help export
 
-  {settings}
-    set                   show current settings
-    set ss on|off         screenshots (httpx -ss) -> data/screenshots/<domain>.png/.txt
-    set st N              screenshot timeout, seconds
-    set mc 200,302        match status codes  (set mc off to clear)
-    set ms "slot|gacor"   match body string
-    set proxy <url>       route httpx through proxy
-    set min-score N       CT hit threshold
-    set kw a,b            add strong keywords this session only (kw-weak for weak)
-    set verbose on        verify detail: httpx command, per-domain chain/url/ip, stderr
+def filter_box():
+    rows = [("up  down  pending  alive  forbidden  redirected", "by status"),
+            ("judi  · cat=judi", "by category"),
+            ("score>=6  match=gacor  country=id  mc=200", "by field"),
+            ("gacor", "part of domain"),
+            ("up and score>=3 or pending", "combine (and first)")]
+    lines = [c("a filter picks which tracker rows a command works on.", "dim"),
+             c("type words after the command, no filter = every row.", "dim"),
+             c("same words work in ", "dim") + c("ls · recheck · enrich · summary · export", "bold"), ""]
+    lines += [f"{c(w.ljust(48), 'bold')} {c(d, 'dim')}" for w, d in rows]
+    lines.append(ex_line("ls up and country=id", "recheck down", indent=0))
+    return box("filter", lines)
 
-  {config}
-    config                show settings + where each came from (default/toml/flag/set)
-    config check          re-run the config check
-    config save           write current settings to config/config.toml
-    config reset [toml|kw|re|country]   restore defaults (backup → config/*.bak)
-    kw                    show keywords + regex
-    kw add strong a,b     add words (weak | noise too)
-    kw rm a b             remove words / patterns
-    kw re weak <regex>    add a regex (strong | weak | noise | title)
-    kw test <domain…>     score + which patterns hit
-    kw save · kw reset    write / restore config/keywords/base.txt + regex/base.txt
-    kw rescore            fill score + match for tracker rows that have none
 
-  clear [all|tracker|cands|state|shots] [-y]   delete local data (asks first)
-  deps · about · guide · help [cmd] · q"""
+def help_text():
+    parts = [filter_box(), ""]
+    for name, cmds, ex in HELP_SECTIONS:
+        parts.append("  " + c(name, "bold"))
+        parts += [f"    {cmd.ljust(26)} {c(d, 'dim')}" for cmd, d in cmds]
+        parts += [ex_line(*ex), ""]
+    parts.append("  " + c("more:", "bold") + "  help <cmd>  " + c("(help set · help kw · help export …)", "dim")
+                 + "  ·  clear  deps  about  q")
+    parts += ["", "  " + c("tracker", "bold") + c(" = your list of found domains (data/tracker.csv). every domain you add or", "dim"),
+              c("            verify lands there with its status, score, ip, title… ls shows it.", "dim")]
+    return "\n".join(parts)
+
 
 HELP_CMD = {
     "add": "add <domain> [...]\n  cleans urls (scheme, path, query, port, www.) and verifies with httpx.\n  example: add https://situs.com/pages/daftar?x=1 m.situs.com",
-    "ct": "ct start | stop | status\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.",
+    "ct": "ct start | stop | status\n  start   poller in the background\n  stop    stop it\n  status  log, position, lag, names seen, hits\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.\n  example: ct start · ct status",
     "pending": "pending [N]\n  CT candidates with score >= min-score that arent in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server -er <tracking ids>\n  [+ ss/mc/ms/proxy settings]",
     "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
@@ -2570,9 +2574,9 @@ HELP_CMD = {
     "unmark": "unmark <domain> [...]",
     "export": "",
     "md": "",
-    "set": "set [key value]\n  ss on|off · st N · mc <codes> · ms <regex> · proxy <url> · rl N · timeout N\n  min-score N · kw a,b · kw-weak a,b · submission up|all|unsubmitted · httpx-args \"...\"\n  value 'off' clears a setting",
-    "config": "config [show | check | save | reset [toml|kw|re|country] [-y]]\n  no args in the shell = config mode: health, settings, rules, warnings in one place.\n  config/config.toml: defaults < toml < CLI flags < set.\n  save keeps comments; reset backs up to config/config.toml.bak",
-    "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset | rescore]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.\n  kw rescore fills score + match for tracker rows that have none (others are left as is).",
+    "set": "set <key> <value>   change for this session (config save to keep)\n  ss on|off         screenshots → data/screenshots/<domain>.png\n  st N              screenshot timeout, seconds\n  mc 200,302        only keep these status codes (mc off = clear)\n  ms \"slot|gacor\"   only keep bodies matching this\n  proxy <url>       route httpx through a proxy\n  rl N · timeout N  requests/sec · seconds per request\n  min-score N       CT hit threshold\n  kw a,b            extra strong keywords (kw-weak for weak)\n  verbose on|off    httpx command + per-domain detail\n  enrich on|off     enrich after every verify\n  submission up|all|unsubmitted · httpx-args \"...\"\n  set alone shows everything · value off clears a setting\n  example: set ss on · set mc 200 · set min-score 6",
+    "config": "config [show | check | save | reset [toml|kw|re|country] [-y]]\n  no args in the shell = config mode: health, settings, rules, warnings in one place.\n  show    settings + where each came from (default/toml/flag/set)\n  check   re-run the config check\n  save    write current settings to config/config.toml (keeps comments)\n  reset   restore defaults, backup → config/*.bak\n  config/config.toml: defaults < toml < CLI flags < set.\n  example: config · config save · config reset kw",
+    "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset | rescore]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.\n  kw rescore fills score + match for tracker rows that have none (others are left as is).\n  show                    keywords + regex\n  add strong a,b          add words (weak | noise too)\n  rm a b                  remove words / patterns\n  re weak <regex>         add a regex (strong | weak | noise | title)\n  test <domain…>          score + which patterns hit\n  save · reset            write / restore config/keywords/base.txt + regex/base.txt\n  example: kw test slot88.com · kw add strong gacor · kw save",
     "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + every exported links-*/submission-* file · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
@@ -2875,9 +2879,10 @@ class Shell:
             return out(f"  {c(head, 'yellow', 'bold')}\n{c(rest, 'dim')}")
         if args and args[0] in HELP_CMD:
             head, _, rest = HELP_CMD[args[0]].partition("\n")
-            return out(f"  {c(head, 'yellow', 'bold')}\n{c(rest, 'dim')}" if rest else f"  {c(head, 'yellow', 'bold')}")
-        out(HELP.format(**{k: c(k + (" (certificate transparency)" if k == "ct" else ""), "bold")
-                           for k in ("adding", "ct", "verify", "tracker", "settings", "config")}))
+            body = [ex_line(*l.split("example:", 1)[1].strip().split(" · "), indent=2) if l.strip().startswith("example:")
+                    else c(l, "dim") for l in rest.split("\n")] if rest else []
+            return out("\n".join([f"  {c(head, 'yellow', 'bold')}"] + body))
+        out(help_text())
 
     def table(self):
         t = {k: v[0] for k, v in COMMANDS.items() if k not in ("ct", "run")}
@@ -3298,7 +3303,8 @@ COMMANDS = {
 def build_parser():
     ap = argparse.ArgumentParser(prog="jujurdongo.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
-                                 epilog="export (submission.txt is what you submit to IMPHNEN):\n"
+                                 epilog=ANSI_RE.sub("", filter_box()) + "\n\n"
+                                        "export (submission.txt is what you submit to IMPHNEN):\n"
                                         "  ./jujurdongo.py export only up\n"
                                         "  ./jujurdongo.py export only judi\n"
                                         "  ./jujurdongo.py export cat=judi AND mc=200\n"

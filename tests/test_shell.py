@@ -412,3 +412,27 @@ def test_mode_help_lists_all_countries(iso):
     blk = j.mode_block(j.load(), advanced=True)
     line = next(l for l in blk.splitlines() if "country=" in l)
     assert "country=id · country=my · country=ph · country=none" in line and "more" not in line
+
+
+def test_help_has_filter_box_on_top_and_examples():
+    import jujurdongo as j
+    t = j.ANSI_RE.sub("", j.help_text())
+    assert t.lstrip().startswith("┌─ filter")
+    assert "no filter = every row" in t and "tracker = your list" in t
+    assert t.count("example:") == 1 + len(j.HELP_SECTIONS)
+
+
+def test_help_cmd_examples_get_colored(capsys, monkeypatch):
+    import jujurdongo as j
+    monkeypatch.setattr(j, "COLOR", True)
+    monkeypatch.setattr(j, "out", print)
+    for k in ("set", "kw", "config", "ct"):
+        assert "example:" in j.HELP_CMD[k]
+    j.Shell(quiet=True).do_help(["set"])
+    o = capsys.readouterr().out
+    assert "\x1b[36mexample:" in o and "set ss on" in o
+
+
+def test_cli_epilog_has_filter_box():
+    import jujurdongo as j
+    assert "┌─ filter" in j.build_parser().epilog
