@@ -464,3 +464,31 @@ def test_pending_shows_stuck_count(iso, capsys):
     j.cmd_pending([])
     o = capsys.readouterr().out
     assert "1 pending" in o and "1 in tracker still pending" in o
+
+
+def test_verify_batches_progress(iso, monkeypatch, capsys):
+    write_cands(*[(f"d{i}.com", 3) for i in range(450)])
+
+    def fake(doms, quiet=False):
+        rs = j.load()
+        for k, d in enumerate(doms):
+            rs[d]["live status"] = "up 200" if k % 2 else "down"
+        j.save(rs)
+    monkeypatch.setattr(j, "verify_domains", fake)
+    j.cmd_verify([])
+    o = capsys.readouterr().out
+    assert "verify: 450 new → 3 batches of 200" in o
+    assert "[1/3] verifying 200 · 0/450 done" in o and "[3/3] verifying 50 · 400/450 done · ~eta" in o
+    assert "[1/3] done · up 100 · down 100" in o
+    assert re.search(r"verify: 450 done in \d+s · up 225 · down 225", o)
+
+
+def test_verify_single_batch_no_prefix(iso, no_httpx, capsys):
+    write_cands(("a.com", 3))
+    j.cmd_verify([])
+    o = capsys.readouterr().out
+    assert "verify: 1 new" in o and "[1/" not in o and "verify: 1 done in" in o and "down 1" in o
+
+
+def test_hms():
+    assert (j.hms(5), j.hms(75), j.hms(3700)) == ("5s", "1m15s", "1h01m")

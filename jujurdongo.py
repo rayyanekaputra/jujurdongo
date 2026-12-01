@@ -2091,10 +2091,35 @@ def cmd_verify(args, batch=200):
     doms = list(dict.fromkeys([r["domain"] for r in cs] + old))   # new first
     if not doms:
         return out(c("  no pending candidates", "dim"))
-    if old:
-        out(c(f"  verify: {len(cs)} new + {len(old)} left from last time", "dim"))
-    for i in range(0, len(doms), batch):
-        verify_domains(doms[i:i + batch])
+    nb = -(-len(doms) // batch)
+    what = f"{len(cs)} new + {len(old)} left from last time" if old else f"{len(cs)} new"
+    out(c(f"  verify: {what}" + (f" → {nb} batches of {batch}" if nb > 1 else ""), "dim"))
+    t0, total = time.time(), {}
+    for b, i in enumerate(range(0, len(doms), batch), 1):
+        chunk = doms[i:i + batch]
+        if nb > 1:
+            eta = f" · ~eta {hms((time.time() - t0) / (b - 1) * (nb - b + 1))}" if b > 1 else ""
+            out(c(f"  [{b}/{nb}] verifying {len(chunk)} · {i}/{len(doms)} done{eta}", "dim"))
+        verify_domains(chunk)
+        rows, cnt = load(), {}
+        for d in chunk:
+            w = st_word(rows[d]["live status"]) if d in rows else "down"
+            cnt[w] = cnt.get(w, 0) + 1
+            total[w] = total.get(w, 0) + 1
+        if nb > 1:
+            out(c(f"  [{b}/{nb}] done · {counts(cnt)}", "dim"))
+    out(c(f"  verify: {len(doms)} done in {hms(time.time() - t0)} · {counts(total)}", "dim"))
+
+
+def hms(sec):
+    sec = int(sec)
+    return f"{sec // 3600}h{sec % 3600 // 60:02d}m" if sec >= 3600 else \
+        f"{sec // 60}m{sec % 60:02d}s" if sec >= 60 else f"{sec}s"
+
+
+def counts(cnt):
+    order = ["up", "redirected", "forbidden", "not-found", "error", "down", "filtered", "pending"]
+    return " · ".join(f"{k} {cnt[k]}" for k in sorted(cnt, key=lambda k: (k not in order, order.index(k) if k in order else 0, k)))
 
 
 def cmd_ct(args):
