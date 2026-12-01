@@ -429,7 +429,7 @@ def cmode_block():
     b, d = (lambda w: c(w, "bold")), (lambda w: c(w, "dim"))
     dot, lab = d(" · "), (lambda w: d(w.ljust(10)))
     return "\n".join([
-        "  ── config mode ──",
+        "  ── config mode" + d(f" · jujurdongo v{VERSION}") + " ──",
         d("  you can type:"),
         f"    {lab('view')} " + dot.join(b(w) for w in ("health", "settings", "rules", "warnings")),
         f"    {lab('change')} {b('set <key> <value>')}{dot}{b('unset <key>')} {d('(back to what it was on entry)')}",
@@ -630,10 +630,34 @@ def export_header(label=""):
              f"{now:%Y-%m-%d · %H:%M} WITA · {now:%A}",
              f"filter: {label or 'none (all rows)'}",
              "curated by rayyanekaputra"]
+    return beside_art(right)
+
+
+def beside_art(right, gap=8, art_col=lambda a: a, start=0):
+    """ascii art with a right column of text next to it; start = art line the column begins on"""
     art = BANNER.strip("\n").splitlines()
+    right = [""] * start + list(right)
     art += [""] * (len(right) - len(art))
-    w = max(map(len, art)) + 8
-    return [(a.ljust(w) + r).rstrip() for a, r in zip(art, right)]
+    right += [""] * (len(art) - len(right))
+    w = max(map(len, art)) + gap
+    return [(art_col(a.ljust(w)) + r).rstrip() for a, r in zip(art, right)]
+
+
+CREDIT = ['"jujur dongo" — dont lie, idiot',
+          "finds judol (online gambling) domains",
+          "anti-judol hackathon, IMPHNEN",
+          "made by rayyanekaputra, claude opus 5.5"]
+
+
+def banner_lines(width=None):
+    """start screen: art in yellow bold + dim credit column, art only when the terminal is too narrow"""
+    width = width or shutil.get_terminal_size((100, 20)).columns
+    art = lambda a: c(a, "yellow", "bold")
+    if max(map(len, BANNER.splitlines())) + 8 + max(map(len, CREDIT)) > width:
+        return [art(a) for a in BANNER.strip("\n").splitlines()]
+    col = [c(x, "dim") for x in CREDIT[:-1]] + [
+        c("made by ", "dim") + c("rayyanekaputra", "bold") + c(", ", "dim") + c("claude opus 5.5", "bold")]
+    return beside_art(col, art_col=art, start=1)
 
 
 def export(rows, label="", stamp=None):
@@ -2377,7 +2401,6 @@ BANNER = r"""
     | || |_| |  | || |_| || |   | (_| || (_) || | | || (_| || (_) |
    _/ | \__,_| _/ | \__,_||_|    \__,_| \___/ |_| |_| \__, | \___/
   |__/        |__/                                    |___/"""
-WORKFLOW = "workflow: CT logs (static-ct) → httpx (projectdiscovery) → links.md"
 
 
 def _run(cmd):
@@ -2642,10 +2665,10 @@ class Shell:
 
     # screens
     def header(self):
-        print(c(BANNER, "yellow", "bold"))
+        print("\n" + "\n".join(banner_lines()))
         print("  " + c("workflow:", "dim") + " " + c(" → ", "dim").join(
             c(w, "yellow", "bold") + c(f" ({t})", "dim") for w, t in (
-                ("find", "sycamore CT logs"), ("score", "keywords"), ("verify", "httpx"),
+                ("find", "sycamore CT logs"), ("score", "keywords"), ("verify", (lambda h: f"httpx {h[1]}" if h[0] else "urllib")(find_httpx())),
                 ("enrich", "cymru/DoH/RDAP"), ("track", "tracker.csv"), ("export", "links.md"))))
         print()
         print(checked_line())

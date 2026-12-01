@@ -446,3 +446,25 @@ def test_checked_line_on_start(monkeypatch):
     assert t.strip() == "✓ deps checked · ✓ config checked · ✓ health checked · more in config"
     monkeypatch.setattr(j, "CHECK", [("warn", "config.toml", "bad key", "")])
     assert "! config warning" in j.ANSI_RE.sub("", j.checked_line())
+
+
+def test_banner_credit_beside_art():
+    import jujurdongo as j
+    lines = [j.ANSI_RE.sub("", l) for l in j.banner_lines(200)]
+    art = j.BANNER.strip("\n").splitlines()
+    assert lines[0].rstrip() == art[0].rstrip()
+    assert lines[1].endswith('"jujur dongo" — dont lie, idiot')
+    assert lines[4].endswith("made by rayyanekaputra, claude opus 5.5")
+    assert "made by" not in "".join(j.banner_lines(60))
+
+
+def test_export_header_layout_unchanged():
+    import jujurdongo as j
+    h = j.export_header("up")
+    assert h[0].endswith('"jujur dongo" — dont lie, idiot') and h[-1].endswith("curated by rayyanekaputra")
+    assert h[0].startswith(j.BANNER.strip("\n").splitlines()[0].rstrip())
+
+
+def test_config_mode_shows_version():
+    import jujurdongo as j
+    assert f"jujurdongo v{j.VERSION}" in j.ANSI_RE.sub("", j.cmode_block())
