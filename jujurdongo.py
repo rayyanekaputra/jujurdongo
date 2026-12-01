@@ -2070,19 +2070,53 @@ def kw_cell(v, w):
     return "".join(parts), n
 
 
+def today_wib():
+    return datetime.now(WIB).date()
+
+
+def infra_parts(r):
+    """-> [(text, color)]: short asn name · registrar · domain age (red under 30 days)"""
+    parts = []
+    a = r["asn"].split()
+    if len(a) > 1:
+        name = a[1].split("-")[0]
+        parts.append(((name[:-3] if name.endswith("NET") and len(name) > 6 else name)[:12], None))
+    reg, _, date = r["registrar"].partition(" · ")
+    if reg:
+        parts.append((reg.split()[0].rstrip(",.")[:12], None))
+    try:
+        days = (today_wib() - datetime.strptime(date.strip(), "%Y-%m-%d").date()).days
+        parts.append((f"{days // 365}y" if days >= 365 else f"{max(days, 0)}d", "red" if days < 30 else "dim"))
+    except ValueError:
+        pass
+    return parts
+
+
+def infra_cell(r, w):
+    parts = infra_parts(r)
+    if not parts:
+        return c("—", "gray"), 1
+    txt = " · ".join(t for t, _ in parts)
+    if len(txt) > w:
+        return trunc(txt, w), min(len(txt), w)
+    return c(" · ", "dim").join(c(t, k) if k else t for t, k in parts), len(txt)
+
+
 def print_rows(rows):
     tw = shutil.get_terminal_size((120, 20)).columns
     dw = min(max(6, *(len(r["domain"]) for r in rows)), 45)
     sw = min(max(6, *(len(r["live status"]) for r in rows)), 28)
     kw = min(max(8, *(len(", ".join(x for x, _ in match_words(r["match"])) or "—") for r in rows)), 24)
-    title_room = max(0, tw - dw - sw - kw - 45)
+    iw = min(max(5, *(len(" · ".join(t for t, _ in infra_parts(r)) or "—") for r in rows)), 32)
+    title_room = max(0, tw - dw - sw - kw - iw - 47)
     out(c(f"    {'STATUS'.ljust(sw)}  SCORE  {'DOMAIN'.ljust(dw)}  {'KEYWORDS'.ljust(kw)}  {'IP'.ljust(15)}  "
-          f"{'TITLE' if title_room > 5 else ''}".rstrip(), "dim"))
+          f"{'INFRA'.ljust(iw)}  {'TITLE' if title_room > 5 else ''}".rstrip(), "dim"))
     for r in rows:
         mark = c("✓", "green") if r["submitted"] else " "
         kc, kn = kw_cell(r["match"], kw)
+        ic, inn = infra_cell(r, iw)
         line = (f"  {mark} {color_status(trunc(r['live status'], sw).ljust(sw))}  {color_score(r['score'], 5)}  "
-                f"{trunc(r['domain'], dw).ljust(dw)}  {kc}{' ' * (kw - kn)}  {c(r['ip'].ljust(15), 'dim')}  "
+                f"{trunc(r['domain'], dw).ljust(dw)}  {kc}{' ' * (kw - kn)}  {c(r['ip'].ljust(15), 'dim')}  {ic}{' ' * (iw - inn)}  "
                 f"{trunc(r['title'], title_room) if title_room > 5 else ''}")
         out(line.rstrip())
 

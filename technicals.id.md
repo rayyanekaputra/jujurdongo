@@ -23,7 +23,7 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py add <domain...>      tambah + verify manual (url juga boleh, nanti dibersihin)
 ./jujurdongo.py recheck [filter]     verify ulang domain di tracker, misal recheck down and score>=6
 ./jujurdongo.py enrich [all] [filter] isi asn, nameserver, registrar (jalan otomatis habis verify juga)
-./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor + keyword yang kena ikut tampil
+./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor, keyword yang kena, dan infra (asn · registrar · umur domain) ikut tampil
 ./jujurdongo.py show <domain>        semua kolom buat satu domain
 ./jujurdongo.py mark / unmark <d...> tandain udah disubmit
 ./jujurdongo.py export [filter]      tulis links-*.md/.txt + submission-*.txt yang distempel (md = alias)

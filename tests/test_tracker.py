@@ -398,3 +398,29 @@ def test_ls_header(capsys):
     j.cmd_ls([])
     head = capsys.readouterr().out.splitlines()[0].split()
     assert head[:5] == ["STATUS", "SCORE", "DOMAIN", "KEYWORDS", "IP"]
+
+
+def test_ls_infra_column(capsys, monkeypatch):
+    from datetime import datetime
+    monkeypatch.setattr(j, "today_wib", lambda: datetime(2026, 12, 1).date())
+    j.save({"a.com": row("a.com", live_status="up 200", asn="AS132203 TENCENT-NET-AP, CN",
+                         registrar="NameSilo, LLC · 2026-11-27"),
+            "b.com": row("b.com", live_status="up 200", asn="AS13335 CLOUDFLARENET - Cloudflare, Inc., US",
+                         registrar="MarkMonitor Inc. · 2014-05-20"),
+            "c.com": row("c.com", live_status="down")})
+    j.cmd_ls([])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[5] == "INFRA"
+    by = {d: ln for ln in lines[1:] for d in ("a.com", "b.com", "c.com") if f" {d} " in ln}
+    assert "TENCENT · NameSilo · 4d" in by["a.com"]
+    assert "CLOUDFLARE · MarkMonitor · 12y" in by["b.com"]
+    assert "—  " in by["c.com"].split("c.com", 1)[1]
+
+
+def test_infra_age_red_under_30_days(monkeypatch):
+    from datetime import datetime
+    monkeypatch.setattr(j, "today_wib", lambda: datetime(2026, 12, 1).date())
+    assert j.infra_parts(row("a.com", registrar="X · 2026-11-20"))[-1] == ("11d", "red")
+    assert j.infra_parts(row("a.com", registrar="X · 2026-10-01"))[-1] == ("61d", "dim")
+    assert j.infra_parts(row("a.com", registrar="PANDI-7")) == [("PANDI-7", None)]
+    assert j.infra_parts(row("a.com")) == []
