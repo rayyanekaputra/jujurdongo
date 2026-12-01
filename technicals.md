@@ -4,13 +4,13 @@ the nerdy bits. for the short version see [README.md](README.md). bahasa version
 
 ## how it works
 
-1. **ct:** reads new certificates from a static-ct tiled log (c2sp.org/static-ct-api). crt.sh keeps going down and censys/merklemap cost money, so this goes straight to the logs. the full breakdown is under [ct details](#ct-details). by default it picks the let's encrypt shard that covers now + 75 days from chrome's log list, since that's where fresh certs land.
+1. **ct:** reads new certificates from a static-ct tiled log (c2sp.org/static-ct-api). crt.sh keeps going down and censys/merklemap cost money, so this goes straight to the logs. the full breakdown is under [ct details](#ct-details). by default it picks the let's encrypt shard that covers now + 75 days from chrome's log list, since thats where fresh certs land.
 2. **scoring:** every hostname in a cert gets a score from keyword and regex matches. anything at or above `min_score` goes into `data/candidates.csv`.
 3. **verify:** pending candidates go through projectdiscovery httpx. you get the status code, the redirect target, ip, cname, page title and tracking ids (ga/gtm/fb pixel).
 4. **enrich:** rows that answered get asn (team cymru), nameservers (dns-over-https) and registrar + creation date (rdap). all free, no keys. see [enrich details](#enrich-details).
 5. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export`. plain `export` in the shell opens export mode (one filter word per line, live row count, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` writes right away (`only up`, `cat=judi AND mc=200`, AND before OR). files are stamped `links-YYYY-MM-DD_HH-MM.md` etc. (wib); `submission-….txt` is what goes to imphnen.
 
-it's all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptography` and the httpx binary.
+its all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptography` and the httpx binary.
 
 ## commands
 
@@ -48,7 +48,7 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | `data/state.json` | which ct log and where it stopped, so restarts resume |
 | `data/rdap.json` | iana rdap bootstrap cache (tld → rdap server), refreshed weekly |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
-| `links.md` / `links.txt` | readable tables, generated, don't edit |
+| `links.md` / `links.txt` | readable tables, generated, dont edit |
 | `submission.txt` | hostnames only, one per line |
 
 `data/` and the generated files are gitignored. `config/` is committed.
@@ -61,7 +61,7 @@ later ones win: built-in defaults, then `config.toml`, then cli flags, then `set
 
 - `config save` writes the current settings back and keeps the comments and alignment.
 - `config reset` asks first, copies the old files to `config/*.bak`, then writes the defaults. `-y` skips the question. you can reset one file with `config reset toml`, `kw` or `re`.
-- a config check runs on every start. the shell shows a box under the deps check. other commands only print warnings and errors. bad keys or lines get skipped with a warning. a toml file that doesn't parse stops the script, except for `config` itself so you can still reset.
+- a config check runs on every start. the shell shows a box under the deps check. other commands only print warnings and errors. bad keys or lines get skipped with a warning. a toml file that doesnt parse stops the script, except for `config` itself so you can still reset.
 
 ## scoring
 
@@ -71,18 +71,18 @@ later ones win: built-in defaults, then `config.toml`, then cli flags, then `set
 - if a file exists it replaces the built-in defaults instead of adding to them, so deleting a line really removes that pattern. a missing file falls back to the defaults.
 - `kw add/rm/re` edit in memory and take effect straight away, even with ct running in the background. `kw save` writes them to disk. `kw test <domain>` shows the score and which patterns hit.
 - `--kw`, `--kw-weak` and `--kw-file` add extras for one run.
-- changing patterns doesn't rescore old candidates.
+- changing patterns doesnt rescore old candidates.
 - known false positives: `hototools.jp` (toto), `slot-manager.com`, `.rtp.` dev subdomains, `*.chatgpt.site` (sloth).
 
 ## country
 
-who a site is **aimed at**, not where it's hosted or who runs it. a judol site on a cambodian server with "situs gacor terpercaya" in the title is for indonesians.
+who a site is **aimed at**, not where its hosted or who runs it. a judol site on a cambodian server with "situs gacor terpercaya" in the title is for indonesians.
 
 - rules live in `config/country/*.txt` (`[scoring] country`), merged like keywords/regex. `base.txt` is the editable one (`config reset country`), `chatgpt.txt` is the big generated list (cleaned: no generic english words, nothing shared between id and my).
-- each line is `<cc> <regex>`, matched case-insensitively on the page title. a matching **line** is one vote, no matter how many words in it hit, so a country with a longer list doesn't win just by being longer.
-- a country-code tld adds one vote (`co.id` counts as `.id`). tlds used as generic ones (`.io .co .me .tv .cc .ai .gg …`) don't.
+- each line is `<cc> <regex>`, matched case-insensitively on the page title. a matching **line** is one vote, no matter how many words in it hit, so a country with a longer list doesnt win just by being longer.
+- a country-code tld adds one vote (`co.id` counts as `.id`). tlds used as generic ones (`.io .co .me .tv .cc .ai .gg …`) dont.
 - most votes wins. a tie shows both (`ID/MY`) and `country=id` and `country=my` both match it. no votes = `·`.
-- computed every time it's shown (`country()`), not stored in the tracker. so editing a rule changes every row straight away, and a row gets its country as soon as verify has fetched a title.
+- computed every time its shown (`country()`), not stored in the tracker. so editing a rule changes every row straight away, and a row gets its country as soon as verify has fetched a title.
 - filter: `country=id`, `country=id,my` (either), `country=none`. shown in `ls`, the export tables, `show <domain>` (with which words voted) and `kw test`.
 
 ## ct details
@@ -90,7 +90,7 @@ who a site is **aimed at**, not where it's hosted or who runs it. a judol site o
 - tiles hold 256 entries. a partial tile is fetched as `.p/<width>`. fetching is sequential, which kept up at about 70 hits/min in a live test.
 - `backfill` (default 4 tiles) is only used on the very first run. after that it resumes from `data/state.json`. `--from-tip` jumps to the end of the log.
 - names it has already seen are kept in memory only, capped at 2m. `candidates.csv` handles dedupe across restarts.
-- a candidate counts as pending if it's in `candidates.csv`, scores at least `min_score`, and isn't in the tracker yet.
+- a candidate counts as pending if its in `candidates.csv`, scores at least `min_score`, and isnt in the tracker yet.
 
 the full walkthrough of how jujurdongo turns a certificate transparency log into a list of domains: what a ct log is,
 what sycamore is, how to query one with curl, and exactly how the binary tiles get parsed. every example
@@ -160,15 +160,15 @@ logged. the point is to let anyone spot certs that were issued wrongly.
 
 for us the side effect is what matters: **every new https site shows up in a public feed within minutes,
 before anyone links to it.** a judol site that gets a free let's encrypt cert at 20:31 is in the log at
-20:31. each cert lists the hostnames it's valid for, and those names are our candidates.
+20:31. each cert lists the hostnames its valid for, and those names are our candidates.
 
 ### how judol sites get their ssl cert with let's encrypt
 
 a judol operator needs https: without it, chrome shows "not secure" and many in-app browsers and ad
-networks won't load the page. let's encrypt is the easy choice: free, fully automated, no identity
+networks wont load the page. let's encrypt is the easy choice: free, fully automated, no identity
 check, and built into almost every hosting panel (cpanel, plesk, aapanel) and tool (certbot, acme.sh,
-caddy). let's encrypt only proves you **control the domain**, not who you are. that's why a fresh
-judol domain can have a valid cert minutes after it's registered.
+caddy). let's encrypt only proves you **control the domain**, not who you are. thats why a fresh
+judol domain can have a valid cert minutes after its registered.
 
 the flow is acme (rfc 8555), and it runs automatically, usually triggered by the hosting panel:
 
@@ -211,9 +211,9 @@ the flow is acme (rfc 8555), and it runs automatically, usually triggered by the
 what this means for us:
 
 - **step 5 is where we catch them.** the precert hits the log *before* the operator even has their cert.
-  it's in a public tile seconds later, so we can see the domain before the site has finished going live.
+  its in a public tile seconds later, so we can see the domain before the site has finished going live.
 - every name on the cert is public: `www.`, `m.`, `api.`, `admin.`, alternate brand names. operators
-  often put several brands on one cert, and that's a free pivot.
+  often put several brands on one cert, and thats a free pivot.
 - wildcards (`*.slot-gacor88.xyz`) show up as `*.` names. `clean()` strips the `*.` so the base domain
   gets scored.
 - renewals re-log the same names every ~60 days. the `seen` set and `candidates.csv` dedupe them.
@@ -248,7 +248,7 @@ expire in the first half of 2027.
 
 these are **static-ct** logs (spec: c2sp.org/static-ct-api, also called "tiled" or "sunlight" logs).
 the older rfc 6962 logs had a json api (`get-entries?start=&end=`) that was slow and expensive to run.
-static-ct logs serve plain files instead, so they're cheap to host, cacheable, and fast to read.
+static-ct logs serve plain files instead, so theyre cheap to host, cacheable, and fast to read.
 
 #### two urls per log
 
@@ -269,7 +269,7 @@ shows nothing. you have to ask for exact file paths.
 4. keep logs whose `state` is `usable` or `qualified`. that drops `rejected`, `retired` and test logs with no state.
 5. keep the shard whose `temporal_interval` contains **now + 75 days**. a cert issued today expires
    in about 90 days, so now + 75 lands inside the shard that today's certs go to.
-6. take the first match. today that's sycamore 2027h1. set `mon` in `config.toml` to pin a specific one.
+6. take the first match. today thats sycamore 2027h1. set `mon` in `config.toml` to pin a specific one.
 
 ### 4. the three files you can ask for
 
@@ -279,8 +279,8 @@ shows nothing. you have to ask for exact file paths.
 | `tile/data/<path>` | 256 log entries (certs) | binary |
 | `issuer/<sha256 hex>` | an intermediate cert, by fingerprint | der |
 
-there are also `tile/<level>/<path>` hash tiles, used to verify merkle proofs. jujurdongo doesn't verify
-proofs and doesn't fetch these.
+there are also `tile/<level>/<path>` hash tiles, used to verify merkle proofs. jujurdongo doesnt verify
+proofs and doesnt fetch these.
 
 #### 4.1 checkpoint
 
@@ -310,7 +310,7 @@ tile index  = entry // 256
 first entry = tile index × 256
 ```
 
-our saved position from `data/state.json` is 1,533,592,832. that's tile 1,533,592,832 // 256 = **5,990,597**.
+our saved position from `data/state.json` is 1,533,592,832. thats tile 1,533,592,832 // 256 = **5,990,597**.
 
 #### 4.3 tile path encoding (`tile_path`)
 
@@ -345,7 +345,7 @@ a partial tile has a `.p/<width>` suffix:
 …/tile/data/x005/x995/413.p/36
 ```
 
-`fetch_tile` works out `width = min(256, size − idx×256)` and adds `.p/<width>` when it's under 256.
+`fetch_tile` works out `width = min(256, size − idx×256)` and adds `.p/<width>` when its under 256.
 partial tiles are short-lived. once the tile fills, only the full path works, so always compute the
 width from a fresh checkpoint. the server may gzip responses, and `http_get` unzips them when the first
 two bytes are `1f 8b`.
@@ -392,7 +392,7 @@ how one tile from sycamore becomes rows in `candidates.csv`:
  │                                   u(3) len → pre_cert der     ◄─ keep      │
  │                                   u(2) len → chain            skip         │
  │                                                                            │
- │  any other type → ValueError (we'd lose our place in the byte stream)      │
+ │  any other type → ValueError (wed lose our place in the byte stream)       │
  │                                                                            │
  │  yield (timestamp, der)  → cursor is now at the next entry                 │
  └────────────────────────────────────────────────────────────────────────────┘
@@ -477,12 +477,12 @@ opaque   pre_certificate<1..2^24-1>      ← 3-byte len + der        → we keep
 opaque   chain_fingerprints<0..2^16-1>   ← 2-byte len              → skip
 ```
 
-we keep `pre_certificate` and not `tbs_certificate` because it's a complete, parseable x.509 cert.
-the tbs is the unsigned inner part with the poison extension stripped, and `cryptography` can't load it
+we keep `pre_certificate` and not `tbs_certificate` because its a complete, parseable x.509 cert.
+the tbs is the unsigned inner part with the poison extension stripped, and `cryptography` cant load it
 directly.
 
-the `chain_fingerprints` are sha-256 hashes of the intermediates. you'd fetch those from
-`issuer/<hex>`. we don't need them, since the hostnames are in the leaf.
+the `chain_fingerprints` are sha-256 hashes of the intermediates. youd fetch those from
+`issuer/<hex>`. we dont need them, since the hostnames are in the leaf.
 
 the parser is about 20 lines:
 
@@ -500,7 +500,7 @@ while i < n:
 
 `u(k)` reads a k-byte big-endian int, and `take(k)` reads k raw bytes. a length field read with `u()`
 is immediately used by `take()` to grab or skip that many bytes. an unknown type raises an error,
-because we'd lose our place in the byte stream, and every entry after it would be garbage.
+because wed lose our place in the byte stream, and every entry after it would be garbage.
 
 a full tile is ~370 KB for 256 entries (~1.4 KB per cert).
 
@@ -510,7 +510,7 @@ each der blob is loaded with `cryptography.x509.load_der_x509_certificate`, and 
 
 - **subjectAltName (san)**, the `DNSName` entries. this is where modern certs list their hostnames, and
   it can hold up to 100 of them.
-- **subject common name (cn)**, the legacy field. it's usually the same as the first san.
+- **subject common name (cn)**, the legacy field. its usually the same as the first san.
 
 each name goes through `clean()`: lowercased, `*.` and `www.` dropped, junk rejected. a cert that fails to
 parse returns an empty set and is skipped, never fatal.
@@ -535,7 +535,7 @@ for each entry in the tile:
 2. **dedupe in memory.** the `seen` set holds hostnames from this session, capped at 2M and then cleared.
    the same name shows up again and again: precert + final cert, renewals, multi-san certs.
 3. **score** each new name with keywords + regex (`score()`). strong +3, weak +1, noise → 0.
-4. if score ≥ `min_score` and the name isn't already in `candidates.csv`, append a row with
+4. if score ≥ `min_score` and the name isnt already in `candidates.csv`, append a row with
    `domain, score, keywords, cert_ts_wib, entry_index, found_at_wib, log`.
    `entry_index = idx×256 + k` is the exact position, so you can re-fetch that one cert later.
 5. set `pos = idx×256 + width` and write `state.json`. state is saved after **every** tile, so a crash
@@ -547,7 +547,7 @@ for each entry in the tile:
 setup:
   mon  = config mon  or  pick_log(log)
   size = checkpoint
-  pos  = state.json pos, if state.json has the same mon and --from-tip isn't set
+  pos  = state.json pos, if state.json has the same mon and --from-tip isnt set
        = else (size // 256 − backfill) × 256                  # backfill=4 → ~1k certs back
 
 forever:
@@ -559,12 +559,12 @@ forever:
 ```
 
 the log grows by a few hundred certs per second. one sequential reader keeps up: about 70 hits/min at
-min-score 3 in a live test. if `ct status` shows the lag growing, that's when parallel fetching would help.
+min-score 3 in a live test. if `ct status` shows the lag growing, thats when parallel fetching would help.
 
 ### 9. do it yourself with curl
 
 all of these hit let's encrypt's log servers and google's static list, not target sites, so the no-browsing
-rule isn't touched.
+rule isnt touched.
 
 ```fish
 set M https://mon.sycamore.ct.letsencrypt.org/2027h1/
@@ -577,7 +577,7 @@ set SIZE (curl -s {$M}checkpoint | sed -n 2p)
 set IDX (math "floor($SIZE / 256) - 1")
 .venv/bin/python -c "import jujurdongo as j; print(j.tile_path($IDX))"
 
-# raw bytes of that tile (you'll see readable hostnames inside the der)
+# raw bytes of that tile (youll see readable hostnames inside the der)
 curl -s --compressed {$M}tile/data/x005/x995/412 | xxd | head -40
 curl -s --compressed {$M}tile/data/x005/x995/412 | strings -n 8 | grep -E '\.[a-z]{2,}$' | head
 
@@ -595,28 +595,28 @@ curl -s https://www.gstatic.com/ct/log_list/v3/all_logs_list.json \
   | grep -i "let's encrypt"
 ```
 
-`strings` is a quick hack. it finds hostnames because der stores them as plain ascii, but you'll also get
+`strings` is a quick hack. it finds hostnames because der stores them as plain ascii, but youll also get
 issuer names, urls and noise. use `parse_tile` for anything real.
 
 ### 10. gotchas and limits
 
 - **coverage.** we read one shard of one log. a ca only needs scts from a couple of logs, so a given let's
   encrypt cert may be in willow and not sycamore, and a cert from another ca (google trust services,
-  sectigo, zerossl) is in that ca's logs. we haven't measured how much this misses. reading willow
+  sectigo, zerossl) is in that ca's logs. we havent measured how much this misses. reading willow
   alongside sycamore is the obvious next step ("multiple ct logs" in the todo list).
 - **shard choice drifts.** now + 75 days fits ~90-day certs. short-lived certs (let's encrypt offers
   6-day ones and is shortening the default) expire sooner, so near a shard boundary they land in the
-  *previous* shard and we don't see them. pin `mon` if you notice a gap.
+  *previous* shard and we dont see them. pin `mon` if you notice a gap.
 - **shard rollover.** when the picked shard changes (mid-december for 2027h1 → 2027h2 picks), `mon`
-  changes, saved state no longer matches, and we restart from the tip with backfill. that's intended.
+  changes, saved state no longer matches, and we restart from the tip with backfill. thats intended.
 - **no history search.** entries are only addressable by number. "every `gacor` domain ever" means
   reading the whole log (1.5B entries, ~2 TB). use crt.sh for lookups and tiles for the live feed.
 - **precert + final cert.** the same names usually appear twice. the `seen` set and `candidates.csv`
   handle that.
-- **no proof checking.** we trust the server's bytes and don't verify the checkpoint signature or merkle
-  inclusion. that's fine for finding candidates, but it isn't an audit.
-- **timestamp ≠ issuance.** the 8-byte timestamp is when the *log* accepted the entry. it's usually
-  seconds after issuance, and it's what `cert date` / `found at` use.
+- **no proof checking.** we trust the server's bytes and dont verify the checkpoint signature or merkle
+  inclusion. thats fine for finding candidates, but it isnt an audit.
+- **timestamp ≠ issuance.** the 8-byte timestamp is when the *log* accepted the entry. its usually
+  seconds after issuance, and its what `cert date` / `found at` use.
 
 ## httpx details
 
@@ -626,16 +626,16 @@ issuer names, urls and noise. use `parse_tile` for anything real.
 - statuses follow the final status code: `up <code>` (2xx), `redirected <code> → <host>` (ends up on another host), `forbidden 401/403`, `not-found 404/410`, `error <code>` (other 4xx/5xx), `down` (no answer), `filtered` (no result while `mc`/`ms` is set), `pending`. the `alive` filter = anything that answered.
 - if httpx fails or times out, statuses are left as they were.
 - screenshots (`ss`) are opt-in and run as a second httpx pass on the final urls of live domains. that pass runs without `-fr`, since with it every png comes out 0 bytes. it uses `-esb` and `-t 5`, because at the default 50 threads chrome produces almost nothing. only real pngs get kept.
-- **safety:** the normal pass never runs page js. the screenshot pass renders in headless chrome, so site js does run there, but it stays inside the browser, and apks can't run on linux anyway. if you want more isolation, use firejail or a vm, `-system-chrome`, or `proxy`.
+- **safety:** the normal pass never runs page js. the screenshot pass renders in headless chrome, so site js does run there, but it stays inside the browser, and apks cant run on linux anyway. if you want more isolation, use firejail or a vm, `-system-chrome`, or `proxy`.
 
 ## enrich details
 
 after every verify (and with `enrich [all] [filter]`), rows that answered get their blank fields filled. all sources are free and need no key:
 
-- **asn** (`cymru`): team cymru's bulk whois (`whois.cymru.com:43`). one tcp connection for the whole batch (`begin / verbose / ips / end`), first ip of each row. gives `AS13335 CLOUDFLARENET - Cloudflare, Inc., US`. behind cloudflare that's all you get, which is why ns and tracking ids matter.
+- **asn** (`cymru`): team cymru's bulk whois (`whois.cymru.com:43`). one tcp connection for the whole batch (`begin / verbose / ips / end`), first ip of each row. gives `AS13335 CLOUDFLARENET - Cloudflare, Inc., US`. behind cloudflare thats all you get, which is why ns and tracking ids matter.
 - **nameserver** (`doh_ns`): dns-over-https json (`[enrich] doh`, cloudflare by default, `https://dns.google/resolve` works too). subdomains usually have no ns record, so it walks up (`a.b.situs.com` → `b.situs.com` → `situs.com`), never asking the bare tld. cached per run.
 - **registrar** (`enrich_rdap`): rdap is the json replacement for whois, run by the registries. iana's bootstrap file (cached in `data/rdap.json`, refreshed weekly) says which server handles each tld. it looks up the registrable domain (2 labels, or 3 for suffixes like `co.id`, see `SLD`) and stores `NameSilo, LLC · 2026-11-27` (registrar + creation date: a week-old domain is a strong judol sign). `rdap_delay` seconds between calls to the same server. a 404 or a tld with no server leaves it blank.
-- **tracking ids**: no extra request. the normal httpx pass runs with `-er` for ga4 (`G-…`), ua (`UA-…`), gtm (`GTM-…`), fb pixel (`fb:<id>`) and yandex metrica (`ym:<id>`), and they come back in httpx's `extracts`. page bodies aren't stored.
+- **tracking ids**: no extra request. the normal httpx pass runs with `-er` for ga4 (`G-…`), ua (`UA-…`), gtm (`GTM-…`), fb pixel (`fb:<id>`) and yandex metrica (`ym:<id>`), and they come back in httpx's `extracts`. page bodies arent stored.
 
 only blank fields get filled, so a lookup that found nothing gets tried again on the next manual `enrich`. `enrich all` redoes everything. a failing source prints one `!` line and leaves its column blank; the others still run. `set enrich off` / `[enrich] auto = false` turns off the auto run after verify.
 
@@ -647,7 +647,7 @@ privacy: target ips go to team cymru, target domains go to the doh provider and 
 
 `domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`
 
-`asn`, `nameserver` and `registrar` come from enrich, `tracking ids` from the httpx pass. `archive link` and `cluster id` are still empty, they're for later stages.
+`asn`, `nameserver` and `registrar` come from enrich, `tracking ids` from the httpx pass. `archive link` and `cluster id` are still empty, theyre for later stages.
 
 `score` and `match` are filled when a row is created (`verify` or `add`): the score from the current patterns, and which ones hit, e.g. `strong: slot, gacor · weak: 88`. they show in `show` and in links.md/txt. rows from before this have them blank: `kw rescore` fills those (rows that already have a score are left alone). filter with `export score>=6` (also `> < <= =`, spaces ok: `score > 2`), or `match=gacor`.
 

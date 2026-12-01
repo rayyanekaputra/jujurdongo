@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""jujurdongo — "jujur dongo" (bahasa: "don't lie, idiot")
+"""jujurdongo — "jujur dongo" (bahasa: "dont lie, idiot")
 
 finds judol (online gambling) domains: CT logs -> keyword scoring -> httpx verify -> links.md
 
@@ -1506,7 +1506,7 @@ DEFAULT_RE = [("strong", r"(?<![a-z])jp\d"), ("strong", r"(?<![a-z])rtp"),
               ("title", r"slot|gacor|togel|toto|judi|casino|kasino|poker|maxwin|"
                         r"taruhan|sbobet|rtp|jackpot|scatter|bandar|bola")]
 KINDS = ("strong", "weak", "noise", "title")
-# country the site serves (not where it's hosted): one vote per matching line on the title
+# country the site serves (not where its hosted): one vote per matching line on the title
 DEFAULT_CC = [("id", r"\b(?:terpercaya|gampang|gratis|uang|banget|link alternatif|tanpa potongan|anti rungkad)\b"),
               ("id", r"\b(?:rp|idr|rupiah|\d+rb)\b"), ("id", r"\b(?:dana|ovo|gopay|qris|linkaja|pulsa)\b"),
               ("id", r"\b(?:indonesia|indo)\b"),
@@ -1973,7 +1973,7 @@ class CT:
             lag = self.size - self.pos
             out(c(f"  [ct] resuming {self.mon} at {self.pos:,} ({lag:,} behind)", "dim"))
             if lag > 2_000_000:
-                out(c("  [ct] that's a big backlog — use --from-tip to skip ahead", "yellow"))
+                out(c("  [ct] thats a big backlog — use --from-tip to skip ahead", "yellow"))
         else:
             self.pos = max(0, (self.size // TILE - S["backfill"]) * TILE)
             out(c(f"  [ct] {self.mon} size {self.size:,}, starting at {self.pos:,}", "dim"))
@@ -2426,7 +2426,7 @@ def cmd_about(args):
     st = load_state()
     k = lambda s: c(s.ljust(9), "dim")
     out(f"""  {c('jujurdongo', 'yellow', 'bold')}  v{VERSION}
-  "jujur dongo" — bahasa for "don't lie, idiot"
+  "jujur dongo" — bahasa for "dont lie, idiot"
 
   finds online gambling (judol) domains for the anti-judol hackathon (IMPHNEN)
   CT logs → keyword scoring → httpx verify → links.md
@@ -2503,11 +2503,11 @@ HELP = """  {adding}
 HELP_CMD = {
     "add": "add <domain> [...]\n  cleans urls (scheme, path, query, port, www.) and verifies with httpx.\n  example: add https://situs.com/pages/daftar?x=1 m.situs.com",
     "ct": "ct start | stop | status\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.",
-    "pending": "pending [N]\n  CT candidates with score >= min-score that aren't in the tracker yet.",
+    "pending": "pending [N]\n  CT candidates with score >= min-score that arent in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server -er <tracking ids>\n  [+ ss/mc/ms/proxy settings]",
     "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
     "enrich": "enrich [all] [filter]\n  fills asn, nameserver, registrar for rows that answered\n  (team cymru whois, DoH, RDAP; all free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
-    "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isn't a filter matches a category or part of the domain",
+    "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isnt a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
     "mark": "mark <domain> [...]\n  sets submitted = yes + timestamp. undo with unmark",
     "unmark": "unmark <domain> [...]",
@@ -3018,7 +3018,7 @@ def build_parser():
     g.add_argument("--interval", type=int, help="CT poll seconds (default 10)")
     g.add_argument("--verify-every", type=int, help="run: verify batch seconds (default 60)")
     ap.add_argument("--submission", choices=["up", "all", "unsubmitted"], help="submission.txt rows")
-    ap.add_argument("-y", "--yes", action="store_true", help="config/kw reset: don't ask")
+    ap.add_argument("-y", "--yes", action="store_true", help="config/kw reset: dont ask")
     return ap
 
 
