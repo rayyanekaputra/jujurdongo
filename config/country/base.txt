@@ -1,0 +1,25 @@
+# <cc> <pattern>   cc: 2-letter country code (id, my, th…) · pattern: raw Python regex
+# matched case-insensitively against the page title. each matching line = 1 vote,
+# most votes wins, a tie shows both (ID/MY). a country-code tld (.id, co.id, .th) adds 1 vote.
+# every *.txt in this folder is loaded and merged. this one is the editable base.
+#   reset: `config reset cc` (old file backed up to base.txt.bak)
+
+id \b(?:terpercaya|gampang|gratis|uang|banget|link alternatif|tanpa potongan|anti rungkad)\b
+id \b(?:rp|idr|rupiah|\d+rb)\b
+id \b(?:dana|ovo|gopay|qris|linkaja|pulsa)\b
+id \b(?:indonesia|indo)\b
+
+my \b(?:percuma|wang|boleh|sahaja|kedai)\b
+my \b(?:rm\d*|myr|ringgit)\b
+my \b(?:touch.?n.?go|tng|duitnow)\b
+my \bmalaysia\b
+
+th [\u0E00-\u0E7F]
+vn [ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]
+kh [\u1780-\u17FF]
+mm [\u1000-\u109F]
+cn [\u4e00-\u9fff]
+in [\u0900-\u097F]
+in \b(?:satta|matka|upi|paytm)\b|₹
+ph \b(?:gcash|philippines|pinoy)\b|₱
+br \b(?:pix|cassino|bônus)\b|r\$
