@@ -3150,7 +3150,10 @@ class Shell:
         out(rmode_block(self.rmode["checks"]))
 
     def r_rows(self, words=None):
-        return filter_rows(load().values(), self.rmode["f"] if words is None else words) or []
+        w = list(self.rmode["f"] if words is None else words)
+        while w and w[-1].lower() == "or":          # dangling or: wait for the other side
+            w.pop()
+        return filter_rows(load().values(), w) or []
 
     def r_count(self):
         return len(self.r_rows())
@@ -3187,6 +3190,8 @@ class Shell:
             self.r_report("↶")
         elif cmd == "go":
             rows = self.r_rows()
+            if self.rmode["f"] and self.rmode["f"][-1].lower() == "or":
+                return err("finish the 'or' first (type a word) or reset") or True
             if not self.rmode["checks"]:
                 return err("no checks on · +status +ss +asn +ns +reg") or True
             if not rows:
@@ -3202,7 +3207,7 @@ class Shell:
                 return err(e) or True
             rest = [w for w in join_ops(rest) if w.lower() not in ("and", "only")]
             new = self.rmode["f"] + rest
-            if rest and filter_rows([], new) is None:
+            if rest and filter_rows([], new[:-1] if new[-1].lower() == "or" else new) is None:
                 return out(c("  filter unchanged · type help to see what you can type", "dim")) or True
             self.rmode = {"f": new, "checks": checks}
             self.r_report()

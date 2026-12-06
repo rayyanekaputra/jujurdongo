@@ -140,3 +140,19 @@ def test_unreported_shot_rescued_on_stop(tmp_path, monkeypatch):
     rows = j.load()
     assert rows["togel.net"]["evidence link"] == "data/screenshots/togel.net.png"
     assert (j.SHOTS / "togel.net.png").is_file()
+
+
+def test_shell_mode_one_by_one_or(monkeypatch):
+    _rows()
+    got = {}
+    monkeypatch.setattr(j, "recheck", lambda d, c: got.update(d=sorted(d), c=c))
+    sh = j.Shell(quiet=True)
+    for line in ("recheck", "-status", "+ss", "slot.com", "or"):
+        sh.dispatch(line)
+    assert sh.rmode["f"] == ["slot.com", "or"]
+    sh.dispatch("go")
+    assert not got                                   # refuses a dangling or
+    sh.dispatch("togel.net")
+    assert "recheck (2 rows · ss)" in sh.prompt()
+    sh.dispatch("go")
+    assert got == {"d": ["slot.com", "togel.net"], "c": {"ss"}}
