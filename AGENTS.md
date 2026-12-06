@@ -7,7 +7,7 @@ Tooling for the **anti-judol hackathon (IMPHNEN, hackathon 303)**: finding and d
 gambling (judol) / fraud sites. **jujurdongo** ("jujur dongo" = bahasa for "don't lie, idiot")
 finds candidate domains in Certificate Transparency logs, verifies them with httpx, and keeps a tracker.
 
-Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) → enrich (cymru/DoH/RDAP) → tracker → links.md / links.txt / submission.txt` (country is derived from the title at display time)
+Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) → enrich (cymru/DoH/RDAP) → cluster (manual) → tracker → links.md / links.txt / submission.txt → submitdongo.py` (country is derived from the title at display time)
 
 ## Submitting
 **`submission.md` is THE correct submission method** (one seed domain + `claims.json` + dossier PDF, item codes, scoring, cluster cap). Read it before touching anything export/submission related. It overrides older notes here (the "1 point per report" idea, `submission-<stamp>.txt` as the thing to submit). Its sources are the official docs in `officials/`. Split: `jujurdongo.py` does all the logic, `submitdongo.py` (planned) only formats its export into the official files.

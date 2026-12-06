@@ -2616,7 +2616,7 @@ def cmd_about(args):
   "jujur dongo" — bahasa for "dont lie, idiot"
 
   finds online gambling (judol) domains for the anti-judol hackathon (IMPHNEN)
-  CT logs → keyword scoring → httpx verify → links.md
+  CT logs → keyword scoring → httpx verify → enrich → cluster → links.md
 
   {k('stack')}python, cryptography, readline · httpx (projectdiscovery)
   {k('ct log')}{st.get('mon') or 'auto-pick on first ct start (' + S['log'] + ')'}
@@ -2650,8 +2650,9 @@ HELP_SECTIONS = [
      ["ct start", "situs-gacor.com m.situs.com"]),
     ("check", [("verify", "httpx on everything pending"),
                ("recheck <filter>", "re-run httpx on tracked rows"),
-               ("enrich <filter>", "fill asn · nameserver · registrar")],
-     ["verify", "recheck down", "enrich up"]),
+               ("enrich <filter>", "fill asn · nameserver · registrar"),
+               ("cluster [c1]", "group operators by shared tracker id / favicon")],
+     ["verify", "recheck down", "enrich up", "cluster"]),
     ("look", [("ls <filter>", "list rows"),
               ("show <domain>", "every field for one domain"),
               ("summary [kind] <filter>", "colored overview · kinds: status kw infra country ct domain ip")],
@@ -2694,6 +2695,7 @@ def help_text():
 
 
 HELP_CMD = {
+    "cluster": "cluster [c1]\n  groups live rows into operators: registered domains that share a tracking id or favicon hash\n  (chained). shared ip / ns pair is shown as weak support, it never links on its own.\n  writes the cluster id column, ids renumber by size every run. run it after enrich, alone\n  (not while another process is saving the tracker).\n  example: cluster · cluster c1",
     "add": "add <domain> [...]\n  cleans urls (scheme, path, query, port, www.) and verifies with httpx.\n  example: add https://situs.com/pages/daftar?x=1 m.situs.com",
     "ct": "ct start | stop | status\n  start   poller in the background\n  stop    stop it\n  status  log, position, lag, names seen, hits\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.\n  example: ct start · ct status",
     "pending": "pending [N]\n  CT candidates with score >= min-score that arent in the tracker yet.",
@@ -2766,7 +2768,7 @@ class Shell:
         print("  " + c("workflow:", "dim") + " " + c(" → ", "dim").join(
             c(w, "yellow", "bold") + c(f" ({t})", "dim") for w, t in (
                 ("find", "sycamore CT logs"), ("score", "keywords"), ("verify", (lambda h: f"httpx {h[1]}" if h[0] else "urllib")(find_httpx())),
-                ("enrich", "cymru/DoH/RDAP"), ("track", "tracker.csv"), ("export", "links.md"))))
+                ("enrich", "cymru/DoH/RDAP"), ("cluster", "tracker/favicon"), ("track", "tracker.csv"), ("export", "links.md"))))
         print()
         print(checked_line())
         print()

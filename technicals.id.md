@@ -8,7 +8,8 @@ bagian nerd-nya. versi singkatnya ada di [README.id.md](README.id.md). versi eng
 2. **scoring:** tiap hostname di sertifikat dikasih skor dari keyword dan regex yang kena. yang skornya ≥ `min_score` masuk ke `data/candidates.csv`.
 3. **verify:** kandidat pending dicek pakai httpx dari projectdiscovery. dapetnya status code, redirect ke mana, ip, cname, judul halaman, sama tracking id (ga/gtm/fb pixel).
 4. **enrich:** baris yang jawab diisi asn (team cymru), nameserver (dns-over-https) dan registrar + tanggal dibuat (rdap). gratis semua, nggak pakai key. lihat [detail enrich](#detail-enrich).
-5. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export`. `export` doang di shell buka export mode (satu kata filter per baris, jumlah baris live, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` langsung nulis (`only up`, `cat=judi AND mc=200`, AND duluan sebelum OR). nama file dikasih stempel `links-YYYY-MM-DD_HH-MM.md` dst. (wib); `submission-….txt` itu yang disubmit ke imphnen.
+5. **cluster:** `cluster` (manual, habis enrich) ngelompokin baris yang hidup jadi operator dari tracking id / favicon yang sama, ip/ns cuma pendukung. lihat [detail cluster](#detail-cluster).
+6. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export`. `export` doang di shell buka export mode (satu kata filter per baris, jumlah baris live, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` langsung nulis (`only up`, `cat=judi AND mc=200`, AND duluan sebelum OR). nama file dikasih stempel `links-YYYY-MM-DD_HH-MM.md` dst. (wib); `submission-….txt` itu yang disubmit ke imphnen.
 
 semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptography`, sama binary httpx.
 
@@ -23,6 +24,7 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py add <domain...>      tambah + verify manual (url juga boleh, nanti dibersihin)
 ./jujurdongo.py recheck [filter]     verify ulang domain di tracker, misal recheck down and score>=6
 ./jujurdongo.py enrich [all] [filter] isi asn, nameserver, registrar (jalan otomatis habis verify juga)
+./jujurdongo.py cluster [c1]         kelompokin operator dari tracking id / favicon yang sama, nulis cluster id · c1 = anggotanya
 ./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor, country, keyword yang kena, dan infra (asn · registrar · umur domain) ikut tampil
 ./jujurdongo.py show <domain>        semua kolom buat satu domain
 ./jujurdongo.py summary [kind] [f]   ringkasan berwarna. kind: status (bar), kw (hits/up% per keyword, buat nyari noise), infra (asn, registrar, umur, tracking id yang dipake bareng), country (+ judul teratas yang nggak ada country-nya), ct (kandidat per hari, 24 jam terakhir), domain (tld, sub, keluarga nama), ip (baris per ip, ip non-cdn yang dipake bareng di atas). filter sama kayak ls; summary all <f> maksa jadi filter
@@ -51,6 +53,9 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
 | `links.md` / `links.txt` | digenerate, jangan diedit. md = tabel enak dibaca, txt = satu blok per domain isi semua field (baris `key  value`, `-` = kosong) |
 | `submission.txt` | hostname doang, satu per baris |
+| `submitdongo.py` | ngeformat `links-*.txt` jadi `claims.json` + pdf dossier, lihat [submitdongo](#submitdongo) |
+| `submissions/` | hasil submitdongo (di-gitignore) |
+| `config/submit.toml` | tim + kontak buat submitdongo (di-gitignore) |
 
 `data/` dan file yang digenerate itu di-gitignore. `config/` di-commit.
 
@@ -591,11 +596,41 @@ kolom-kolom ini bisa dipakai di semua filter kayak kolom lain: `ls asn=tencent`,
 
 privasi: ip target dikirim ke team cymru, domain target ke provider doh dan server rdap registry. nggak ada data soal kamu, dan nggak ada yang nyentuh situs targetnya.
 
+## detail cluster
+
+`cluster` ngelompokin baris yang hidup jadi operator, sesuai cara hackathon ngitung poin (lihat `submission.md`):
+
+- unitnya **domain terdaftar** (`registrable()`): `a.situs.com` sama `b.situs.com` itu satu. suffix hosting kayak `pages.dev`, `github.io`, `workers.dev` dianggap public suffix, jadi tiap `x.pages.dev` itu situs sendiri
+- dua domain nyambung kalo punya **sinyal kuat** yang sama: tracking id (`G-…`, `GTM-…`, `UA-` bagian akunnya, `fb:`, `ym:`) atau hash favicon (httpx `-favicon`, mmh3). sambungannya berantai (union-find): a sama b punya ga id yang sama, b sama c favicon-nya sama → satu cluster. id template kayak `G-XXXXXXXXXX` dilewatin
+- ip non-cdn sama ns pair yang sama itu **lemah** (kelas `infra`): cuma pendukung, nggak pernah nyambungin sendiri
+- cuma baris yang jawab yang dihitung. 2+ domain terdaftar = cluster. id `c1, c2…` urut ukuran, **diurut ulang tiap jalan**
+- kelas: tracker sama favicon dua-duanya `konten` (kayak contoh resmi), jadi kelas kedua dari `infra`
+
+```
+  ID    DOMAINS  LIVE  LINKED BY                  ALSO SHARES (weak)
+  c1         72    65  tracker ×4                 ip 151.246.1.105 ×11 · ns pair ×11
+```
+
+`cluster c1` nampilin nilai yang sama dan baris anggotanya. export terus nambahin `registrable`, `claims` (item code yang jujur bisa diklaim), info cluster, sama `pick seed` (per cluster baris judi yang klaimnya paling banyak) ke `links-*.txt`, yang dibaca `submitdongo.py`.
+
+baris yang di-verify sebelum ada favicon belum punya: `recheck` buat ngisi. jangan jalanin `cluster` pas proses lain (enrich yang lagi jalan) lagi nyimpen tracker.
+
+## submitdongo
+
+`submitdongo.py` cuma ngeformat: nggak ada network, nggak ada keputusan.
+
+```
+./submitdongo.py links-<stamp>.txt                 daftar seed dan klaimnya
+./submitdongo.py links-<stamp>.txt <seed> [seed…]  nulis submissions/<seed>/claims.json + .pdf
+```
+
+pdf-nya ngikutin layout contoh resmi, 8 halaman, bahasa indonesia, dibikin pakai pdflatex (texlive). halamannya tetap jadi `evidence_page` udah pasti (evid → 3, klaster → 4, ads → 6), dan dia nolak pdf kalo ada section yang geser. tim + kontak dari `config/submit.toml` (di-gitignore).
+
 ## kolom tracker
 
-`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`
+`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match, favicon`
 
-`asn`, `nameserver` dan `registrar` diisi enrich, `tracking ids` dari pass httpx. `archive link` dan `cluster id` masih kosong, itu buat tahap berikutnya.
+`asn`, `nameserver` dan `registrar` diisi enrich, `tracking ids` sama `favicon` dari pass httpx, `cluster id` dari `cluster`. `archive link` masih kosong.
 
 `score` dan `match` diisi pas barisnya dibikin (`verify` atau `add`): skor dari pattern yang lagi dipakai, plus apa aja yang kena, misal `strong: slot, gacor · weak: 88`. muncul di `show` dan di links.md/txt. baris lama yang belum punya skor bisa diisi pakai `kw rescore` (yang udah ada skornya nggak diubah). filter pakai `export score>=6` (bisa juga `> < <= =`, boleh pakai spasi: `score > 2`), atau `match=gacor`.
 
@@ -610,7 +645,7 @@ sekitar 0,5 detik, nggak butuh network, httpx, atau chrome (cymru/doh/rdap juga 
 
 ## todo
 
-1. pivot: reverse ip, ns/tracking id yang sama → cluster id, plus tampilan `clusters` dan alias filter pendek (`ns=`, `ga=`, `cluster=`)
+1. cluster: san sertifikat buat kelas sinyal ketiga, reverse ip / ga lookup, alias filter `cluster=`, id yang stabil
 2. archive link dan bukti urlscan
 3. tuning noise lagi, banyak ct log, fetch tile paralel
-4. export ke format submission hackathon
+4. submitdongo: nomor tiket, link arsip / urlscan diisi manual

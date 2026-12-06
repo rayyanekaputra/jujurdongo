@@ -5,7 +5,7 @@
 tool kecil buat hackathon anti-judol imphnen. nyari domain judol dari certificate transparency log, ngecek masih hidup atau nggak pakai httpx, terus nyimpen semuanya di tracker yang siap buat disubmit.
 
 ```
-ct log → skor keyword → httpx → tracker → links.md / submission.txt
+ct log → skor keyword → httpx → enrich → cluster → tracker → links.md / links.txt → submitdongo
 ```
 
 ## setup
@@ -35,6 +35,8 @@ belum ada file yang ditulis sampe kamu export. di mode interaktif ketik `export`
 nama filenya ada timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disubmit ke imphnen (hostname doang). `links-….md` tabel yang enak dibaca, `links-….txt` satu blok per domain isi semua field (asn, registrar, tracking id, screenshot…). export cuma baca tracker, jadi export ulang nggak verify ulang: jalanin `enrich` dulu buat ngisi yang kosong, `recheck` cuma kalo tracking id atau screenshot belum ada. verify dulu, kalo nggak hasilnya kosong (nanti dikasih tau). setting ada di folder `config/`. ketik `config` di shell buat masuk config mode (health, settings, rules, warnings). keywords sama regex itu folder: tiap batch baru taruh aja `.txt` baru di `config/keywords/` atau `config/regex/`.
 
 habis verify, baris yang hidup otomatis diisi asn, nameserver, registrar + tanggal dibuat, sama tracking id (ga/gtm/fb pixel). semua dari sumber gratis (team cymru, dns-over-https, rdap), nggak pakai api key. `enrich` buat ngisi yang kosong manual, `show <domain>` buat lihat, dan bisa difilter: `ls asn=tencent`.
+
+`cluster` ngelompokin situs yang hidup jadi operator: domain beda yang tracking id atau favicon-nya sama. ip / nameserver yang sama cuma pendukung, nggak pernah nyambungin sendiri (aturan hackathon). jalanin habis enrich, `cluster c1` buat lihat satu. terus `export alive`, `./submitdongo.py links-….txt` nampilin seed, `./submitdongo.py links-….txt <seed>` nulis `submissions/<seed>/claims.json` + pdf dossier (bahasa, butuh texlive).
 
 `summary` nampilin ringkasan tracker yang berwarna. `summary kw`, `infra`, `country`, `ct`, `domain`, `ip` sama `status` lebih detail, dan semuanya bisa difilter kayak `ls` (`summary ip judi`).
 

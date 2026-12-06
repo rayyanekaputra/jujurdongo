@@ -8,7 +8,8 @@ the nerdy bits. for the short version see [README.md](README.md). bahasa version
 2. **scoring:** every hostname in a cert gets a score from keyword and regex matches. anything at or above `min_score` goes into `data/candidates.csv`.
 3. **verify:** pending candidates go through projectdiscovery httpx. you get the status code, the redirect target, ip, cname, page title and tracking ids (ga/gtm/fb pixel).
 4. **enrich:** rows that answered get asn (team cymru), nameservers (dns-over-https) and registrar + creation date (rdap). all free, no keys. see [enrich details](#enrich-details).
-5. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export`. plain `export` in the shell opens export mode (one filter word per line, live row count, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` writes right away (`only up`, `cat=judi AND mc=200`, AND before OR). files are stamped `links-YYYY-MM-DD_HH-MM.md` etc. (wib); `submission-….txt` is what goes to imphnen.
+5. **cluster:** `cluster` (by hand, after enrich) groups live rows into operators by shared tracking id / favicon, shared ip/ns only as support. see [cluster details](#cluster-details).
+6. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export`. plain `export` in the shell opens export mode (one filter word per line, live row count, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` writes right away (`only up`, `cat=judi AND mc=200`, AND before OR). files are stamped `links-YYYY-MM-DD_HH-MM.md` etc. (wib); `submission-….txt` is what goes to imphnen.
 
 its all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptography` and the httpx binary.
 
@@ -23,6 +24,7 @@ its all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptograp
 ./jujurdongo.py add <domain...>      add + verify by hand (urls are fine, they get cleaned)
 ./jujurdongo.py recheck [filter]     re-verify tracked domains, e.g. recheck down and score>=6
 ./jujurdongo.py enrich [all] [filter] fill asn, nameserver, registrar (runs after verify too)
+./jujurdongo.py cluster [c1]         group operators by shared tracking id / favicon, write cluster id · c1 = members
 ./jujurdongo.py ls [filter]          same filters as export (up, score>=6, match=gacor, judi or pending…) or <text>; shows the score, country, which keywords hit, and infra (asn · registrar · domain age)
 ./jujurdongo.py show <domain>        every column for one domain
 ./jujurdongo.py summary [kind] [f]   colored overview. kinds: status (bars), kw (hits/up% per keyword, spot noise), infra (asn, registrar, age, shared tracking ids), country (+ top titles with no country), ct (candidates per day, last 24h), domain (tld, subs, name families), ip (rows per ip, shared non-cdn ips first). same filters as ls; summary all <f> forces a filter
@@ -51,6 +53,9 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
 | `links.md` / `links.txt` | generated, dont edit. md = readable table, txt = one block per domain with every field (`key  value` lines, `-` = blank) |
 | `submission.txt` | hostnames only, one per line |
+| `submitdongo.py` | formats a `links-*.txt` into `claims.json` + dossier pdf, see [submitdongo](#submitdongo) |
+| `submissions/` | submitdongo output (gitignored) |
+| `config/submit.toml` | team + contact for submitdongo (gitignored) |
 
 `data/` and the generated files are gitignored. `config/` is committed.
 
@@ -647,11 +652,41 @@ these columns work in every filter like any other: `ls asn=tencent`, `ls trackin
 
 privacy: target ips go to team cymru, target domains go to the doh provider and the registries' rdap servers. nothing about you, and none of it touches the target sites.
 
+## cluster details
+
+`cluster` groups live rows into operators, the way the hackathon scores them (see `submission.md`):
+
+- the unit is the **registered domain** (`registrable()`): `a.situs.com` and `b.situs.com` are one. hosting suffixes like `pages.dev`, `github.io`, `workers.dev` count as public suffixes, so each `x.pages.dev` is its own site
+- two domains link when they share a **strong signal**: a tracking id (`G-…`, `GTM-…`, `UA-` on the account part, `fb:`, `ym:`) or a favicon hash (httpx `-favicon`, mmh3). links chain (union-find): a shares a ga id with b, b shares a favicon with c → one cluster. template ids like `G-XXXXXXXXXX` are skipped
+- shared non-cdn ip and ns pair are **weak** (class `infra`): shown as support, never a link by themselves
+- only rows that answered count. 2+ registered domains = a cluster. ids `c1, c2…` by size, **renumbered every run**
+- classes: tracker and favicon are both `konten` (like the official example), so the 2nd class comes from `infra`
+
+```
+  ID    DOMAINS  LIVE  LINKED BY                  ALSO SHARES (weak)
+  c1         72    65  tracker ×4                 ip 151.246.1.105 ×11 · ns pair ×11
+```
+
+`cluster c1` shows the shared values and the member rows. export then adds `registrable`, `claims` (item codes a row can honestly back), the cluster info and `pick seed` (per cluster the judi row with the most claims) to `links-*.txt`, which is what `submitdongo.py` reads.
+
+rows verified before favicons existed have none: `recheck` fills them. dont run `cluster` while another process (a running enrich) is saving the tracker.
+
+## submitdongo
+
+`submitdongo.py` only formats: no network, no decisions.
+
+```
+./submitdongo.py links-<stamp>.txt                 list seeds and what they claim
+./submitdongo.py links-<stamp>.txt <seed> [seed…]  write submissions/<seed>/claims.json + .pdf
+```
+
+the pdf is the official example layout, 8 pages, in bahasa, built with pdflatex (texlive). pages are fixed so `evidence_page` is known (evid → 3, klaster → 4, ads → 6), and it refuses a pdf where a section moved. team + contact come from `config/submit.toml` (gitignored).
+
 ## tracker columns
 
-`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match`
+`domain, category, discovery method, seed, ip, asn, nameserver, registrar, cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match, favicon`
 
-`asn`, `nameserver` and `registrar` come from enrich, `tracking ids` from the httpx pass. `archive link` and `cluster id` are still empty, theyre for later stages.
+`asn`, `nameserver` and `registrar` come from enrich, `tracking ids` and `favicon` from the httpx pass, `cluster id` from `cluster`. `archive link` is still empty.
 
 `score` and `match` are filled when a row is created (`verify` or `add`): the score from the current patterns, and which ones hit, e.g. `strong: slot, gacor · weak: 88`. they show in `show` and in links.md/txt. rows from before this have them blank: `kw rescore` fills those (rows that already have a score are left alone). filter with `export score>=6` (also `> < <= =`, spaces ok: `score > 2`), or `match=gacor`.
 
@@ -666,7 +701,7 @@ it takes about 0.5s, with no network, httpx or chrome needed (cymru/doh/rdap are
 
 ## todo
 
-1. pivot: reverse ip, shared ns/tracking ids → cluster id, plus a `clusters` view and short filter aliases (`ns=`, `ga=`, `cluster=`)
+1. clusters: cert san as a 3rd signal class, reverse ip / ga lookups, `cluster=` filter alias, stable ids
 2. archive links and urlscan evidence
 3. more noise tuning, multiple ct logs, parallel tile fetching
-4. export in the hackathon's submission format
+4. submitdongo: ticket ids, archive / urlscan links entered by hand

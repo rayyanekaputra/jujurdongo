@@ -7,7 +7,7 @@
 "jujur dongo" is bahasa for "dont lie, idiot". its a small tool for the imphnen anti-judol hackathon. it digs judol (online gambling) domains out of certificate transparency logs, checks if theyre still up with httpx, and keeps a tracker you can submit straight from.
 
 ```
-ct logs → keyword scoring → httpx → enrich → tracker → links.md / submission.txt
+ct logs → keyword scoring → httpx → enrich → cluster → tracker → links.md / links.txt → submitdongo
 ```
 
 ## setup
@@ -37,6 +37,8 @@ nothing gets written until you export. in interactive mode type `export`: you ge
 files get a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit to imphnen (hostnames only). `links-….md` is a readable table, `links-….txt` has one block per domain with every field (asn, registrar, tracking ids, screenshot…). export only reads the tracker, so re-exporting never reverifies: run `enrich` first to fill blanks, `recheck` only for missing tracking ids or screenshots. verify first, or they come out empty (it warns you). settings are in `config/`. type `config` in the shell for config mode (health, settings, rules, warnings). keywords and regex are folders: drop a new `.txt` in `config/keywords/` or `config/regex/` per batch.
 
 after each verify, live rows get asn, nameservers, registrar + creation date and tracking ids (ga/gtm/fb pixel) filled in. all from free sources (team cymru, dns-over-https, rdap), no api keys. `enrich` redoes the blanks by hand, `show <domain>` shows them, and you can filter on them: `ls asn=tencent`.
+
+`cluster` groups live sites into operators: different domains sharing a tracking id or favicon. shared ip / nameservers only back it up, they never link alone (thats the hackathon rule). run it after enrich, `cluster c1` shows one. then `export alive` and `./submitdongo.py links-….txt` lists seeds, `./submitdongo.py links-….txt <seed>` writes `submissions/<seed>/claims.json` + the dossier pdf (bahasa, needs texlive).
 
 `summary` gives a colored overview of the tracker. `summary kw`, `infra`, `country`, `ct`, `domain`, `ip` and `status` go deeper, and all take a filter like `ls` (`summary ip judi`).
 
