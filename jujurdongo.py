@@ -27,7 +27,7 @@ WIB = timezone(timedelta(hours=7))
 COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserver",
         "registrar", "cert date", "tracking ids", "live status", "evidence link",
         "archive link", "found at (WIB)", "submitted", "cluster id", "title", "cname",
-        "score", "match"]
+        "score", "match", "favicon"]
 
 # session settings; CLI flags and `set` both write here
 S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
@@ -590,7 +590,7 @@ def cell(r, k):
 # verbose links.txt: key -> tracker column (or "country", computed). every key is always written, "-" = blank
 LINK_KEYS = [("status", "live status"), ("country", "country"), ("category", "category"), ("score", "score"),
              ("match", "match"), ("title", "title"), ("ip", "ip"), ("cname", "cname"), ("asn", "asn"),
-             ("nameserver", "nameserver"), ("registrar", "registrar"), ("tracking", "tracking ids"),
+             ("nameserver", "nameserver"), ("registrar", "registrar"), ("tracking", "tracking ids"), ("favicon", "favicon"),
              ("cert_date", "cert date"), ("cluster", "cluster id"), ("discovery", "discovery method"),
              ("seed", "seed"), ("found_wib", "found at (WIB)"), ("submitted", "submitted"),
              ("shot", "evidence link"), ("archive", "archive link")]
@@ -1056,7 +1056,7 @@ def tracking_ids(extracts):
 def httpx_cmd(hx, listfile):
     # no -ss here: httpx -ss with -fr writes 0-byte pngs; screenshots run in shoot()
     cmd = [hx, "-l", listfile, "-j", "-silent", "-nc", "-sc", "-title", "-location", "-fr",
-           "-ip", "-cname", "-td", "-server", "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
+           "-ip", "-cname", "-td", "-server", "-favicon", "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
     for pat, _ in TRACKERS:
         cmd += ["-er", pat]
     if S["mc"]:
@@ -1112,7 +1112,7 @@ def parse_hx(d):
         st = f"{status_word(chain[-1])} {chain[-1]}"
     return {"_url": d.get("final_url") or d.get("url") or "","live status": st, "ip": d.get("host_ip") or ",".join(d.get("a") or []),
             "cname": ",".join(d.get("cname") or []), "title": (d.get("title") or "").strip(),
-            "tracking ids": tracking_ids(d.get("extracts"))}
+            "tracking ids": tracking_ids(d.get("extracts")), "favicon": str(d.get("favicon") or "")}
 
 
 def valid_png(p):
@@ -1339,7 +1339,9 @@ ENRICH_COLS = ("asn", "nameserver", "registrar")
 # second-level suffixes where the registrable domain has 3 labels (no public-suffix dep)
 SLD = set("""co.id ac.id or.id web.id my.id biz.id sch.id go.id net.id ponpes.id desa.id
 com.br com.au net.au co.uk org.uk com.ph com.my com.sg co.in co.th com.vn com.cn com.tw com.hk
-co.za com.mx com.ar com.tr com.pk com.bd com.ng co.jp co.kr co.nz com.kh com.mm""".split())
+co.za com.mx com.ar com.tr com.pk com.bd com.ng co.jp co.kr co.nz com.kh com.mm
+pages.dev workers.dev netlify.app vercel.app github.io web.app firebaseapp.com blogspot.com herokuapp.com
+onrender.com glitch.me wixsite.com weebly.com nip.io sslip.io on.aws aws.dev""".split())   # last 2 lines: hosting suffixes (public suffix list private part), each subdomain = its own site
 
 
 def first_ip(v):
@@ -3303,6 +3305,122 @@ def is_cdn(asn):
     return any(x in asn_name(asn).upper() for x in CDN_ASN)
 
 
+# --- clusters: operators across registered domains ----------------------
+# linked only by strong signals (tracker id, favicon hash = class "konten"), chained (union-find).
+# ip / ns pair are weak (class "infra"): shown as support, never link on their own.
+TEMPLATE_ID = re.compile(r"X{5,}|^G-0+$|^GTM-0+$")
+FAV_IGNORE = {"", "0"}
+
+
+def strong_signals(r):
+    """row -> [(kind, value)] that may link it to other rows"""
+    sig = []
+    for t in (x.strip() for x in r["tracking ids"].split(",")):
+        if t and not TEMPLATE_ID.search(t):
+            sig.append(("tracker", re.sub(r"^(UA-\d+)-\d+$", r"\1", t)))   # UA: account part only
+    if r.get("favicon", "") not in FAV_IGNORE:
+        sig.append(("favicon", r["favicon"]))
+    return sig
+
+
+def find_clusters(rows):
+    """answered rows -> [{"id", "rows", "regs", "links": {kind: {value: n regs}}, "ips", "ns"}],
+    biggest first (c1, c2 …). a cluster needs >= 2 registered domains"""
+    rs = [r for r in rows if st_word(r["live status"]) in ANSWERED]
+    parent = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    owner = {}
+    for r in rs:
+        reg = registrable(r["domain"])
+        find(reg)
+        for s in strong_signals(r):
+            if s in owner:
+                parent[find(reg)] = find(owner[s])
+            else:
+                owner[s] = reg
+    groups = {}
+    for r in rs:
+        groups.setdefault(find(registrable(r["domain"])), []).append(r)
+    out_ = []
+    for members in groups.values():
+        regs = sorted({registrable(r["domain"]) for r in members})
+        if len(regs) < 2:
+            continue
+
+        def shared(pairs):   # {value: n regs} for values seen on >= 2 registered domains
+            by = {}
+            for reg, v in pairs:
+                by.setdefault(v, set()).add(reg)
+            return {v: len(s) for v, s in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])) if len(s) > 1}
+        links = {}
+        for kind in ("tracker", "favicon"):
+            got = shared((registrable(r["domain"]), v) for r in members for k, v in strong_signals(r) if k == kind)
+            if got:
+                links[kind] = got
+        ips = shared((registrable(r["domain"]), first_ip(r["ip"])) for r in members
+                     if first_ip(r["ip"]) and r["asn"] and not is_cdn(r["asn"]))
+        ns = shared((registrable(r["domain"]), r["nameserver"]) for r in members if r["nameserver"])
+        out_.append({"rows": sorted(members, key=lambda r: r["domain"]), "regs": regs,
+                     "links": links, "ips": ips, "ns": ns})
+    out_.sort(key=lambda g: (-len(g["regs"]), g["regs"][0]))
+    for i, g in enumerate(out_, 1):
+        g["id"] = f"c{i}"
+    return out_
+
+
+def classes(g):
+    """signal classes of a cluster: konten (tracker/favicon) always, infra when ip or ns pair is shared"""
+    return ["konten"] + (["infra"] if g["ips"] or g["ns"] else [])
+
+
+def linked_by(g):
+    return " · ".join(f"{k} ×{len(v)}" for k, v in g["links"].items())
+
+
+def also_shares(g):
+    parts = [f"ip {ip} ×{n}" for ip, n in list(g["ips"].items())[:1]] + (
+        [f"ns pair ×{max(g['ns'].values())}"] if g["ns"] else [])
+    return " · ".join(parts)
+
+
+def cmd_cluster(args):
+    """cluster = recompute + write `cluster id` + list · cluster <id> = members of one cluster"""
+    with LOCK:
+        rows = load()
+        gs = find_clusters(rows.values())
+        ids = {r["domain"]: g["id"] for g in gs for r in g["rows"]}
+        for d, r in rows.items():
+            r["cluster id"] = ids.get(d, "")
+        save(rows)
+    if args:
+        g = next((g for g in gs if g["id"] == args[0].lower()), None)
+        if not g:
+            return err(f"no cluster {args[0]} · run cluster to list them")
+        out(f"  {c(g['id'], 'bold')} · {len(g['regs'])} registered domains · classes {', '.join(classes(g))}")
+        for kind, vals in g["links"].items():
+            out(f"  {kind.ljust(8)} " + c(" · ".join(f"{v} ×{n}" for v, n in vals.items()), "bold"))
+        if g["ips"]:
+            out(f"  {'ip'.ljust(8)} " + " · ".join(f"{v} ×{n}" for v, n in g["ips"].items()))
+        if g["ns"]:
+            out(f"  {'ns'.ljust(8)} " + " · ".join(f"{v} ×{n}" for v, n in list(g["ns"].items())[:3]))
+        return print_rows(g["rows"])
+    if not gs:
+        return out(c("  no clusters · need tracking ids or favicons shared by 2+ registered domains", "dim"))
+    out(c(f"  {'ID'.ljust(5)} {'DOMAINS':>7} {'LIVE':>5}  {'LINKED BY'.ljust(26)} ALSO SHARES (weak)", "dim"))
+    for g in gs:
+        live = len({registrable(r["domain"]) for r in g["rows"] if st_word(r["live status"]) == "up"})
+        n = len(g["regs"])
+        out(f"  {c(g['id'].ljust(5), 'bold')} {c(f'{n:>7}', 'red' if n >= 10 else 'yellow' if n >= 3 else '')}"
+            f" {live:>5}  {linked_by(g).ljust(26)} {c(also_shares(g), 'dim')}")
+    out(c(f"  {len(gs)} clusters · {sum(len(g['regs']) for g in gs)} registered domains"
+          f" · cluster c1 = members · ids renumber by size each run", "dim"))
+
+
 def sum_ip(rows, top=15):
     """rows per first ip. a non-cdn ip shared by several rows = likely one operator"""
     by = {}
@@ -3357,6 +3475,7 @@ COMMANDS = {
     "add": (lambda a: cmd_add(a), "add + verify domains"),
     "ls": (cmd_ls, "list tracked domains [up|down|new|score>=6|<text>] (same filters as export)"),
     "show": (cmd_show, "every field for one domain"),
+    "cluster": (cmd_cluster, "group operators by shared tracker id / favicon [c1 = members]"),
     "summary": (cmd_summary, "colored overview [kind] [filter] · kinds: status kw infra country ct domain ip"),
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
