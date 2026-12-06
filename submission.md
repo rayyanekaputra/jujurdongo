@@ -61,7 +61,7 @@ submit at `imphnen.dev/hackaton-anti-judol/submit`, both files every time.
 
 - one page = one topic. evidence as **selectable text** (urls, ids, numbers). screenshots are extra
 - the organizers AI reads the page you point to plus one before and one after. a page with almost no text → "waiting for organizers", not in the live score
-- a "Metode" part saying what deepseek did (handbook 4.2). submitdongo writes `[PUT WHAT DEEPSEEK DO HERE]` there, the user fills it in by hand
+- a "Metode" part saying what deepseek did (handbook 4.2). submitdongo writes `[PUT WHAT DEEPSEEK DO HERE]` there, the user fills it in by hand, followed by the fixed line `claude-opus-5-5 was used to implement the scraper through CT logs using sycamore.`
 - dont paste long curl dumps: organizers refetch html, headers, ip/asn, dns, favicon, certs and tracker ids themselves. only paste what backs a claim
 - quoted text must really be in the raw response, not just the pdf
 
