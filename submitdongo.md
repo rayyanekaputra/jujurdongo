@@ -38,8 +38,9 @@ you get one seed per cluster (the judi row with the most claims), with points an
 
 **3. screenshot the seeds you want** (no screenshot = no `EVID_BASIC`, and `found_at` comes from the screenshot time)
 ```
-./jujurdongo.py recheck gmi88.net or 4dslotv.fit or birutotoy.com --ss
+./jujurdongo.py recheck gmi88.net or 4dslotv.fit or birutotoy.com -status +ss
 ```
+`-status` skips the httpx status pass, so the screenshots start right away (the rows must already be up or redirected). each screenshot is saved the moment it lands, so stopping halfway keeps the ones already done. drop `-status` if you also want fresh status + favicons.
 this also fills favicons, so run step 1 and 2 again after it (cluster ids can change, seeds dont care).
 
 **4. build**
