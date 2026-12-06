@@ -47,7 +47,7 @@ def test_tex_has_everything(links):
     cj = sd.build_claims(s, members, sd.conf(), sd.found_at(s))
     t = sd.build_tex(s, members, cj, sd.conf(), sd.found_at(s), sd.found_at(s))
     assert t.count(r"\newpage") == 7                       # 8 fixed pages
-    assert sd.DEEPSEEK_TODO.replace("[", "[") in t and "jujurdongo yang membaca CT log" in t
+    assert r"\item {}[PUT WHAT DEEPSEEK DO HERE]" in t and "jujurdongo yang membaca CT log" in t
     assert r"SLOT GACOR \& TOGEL 100\%" in t                 # escaped
     assert "Server: nginx" in t and "Set-Cookie" not in t  # raw headers, cookies dropped
     assert "Tim rayyan." in t and "[PUT CONTACT EMAIL HERE]" in t

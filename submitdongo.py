@@ -117,7 +117,12 @@ def claims_text(cj):
     for i in range(0, len(cc), 3):
         lines.append("    " + ", ".join(json.dumps(d) for d in cc[i:i + 3]) + ("," if i + 3 < len(cc) else ""))
     lines.append("  ],")
-    for k in ("tools_used", "ai_used", "contact"):
+    tu = cj["tools_used"]
+    lines.append('  "tools_used": [')
+    for i in range(0, len(tu), 3):
+        lines.append("    " + ", ".join(json.dumps(t) for t in tu[i:i + 3]) + ("," if i + 3 < len(tu) else ""))
+    lines.append("  ],")
+    for k in ("ai_used", "contact"):
         lines.append(f"  {json.dumps(k)}: {json.dumps(cj[k], ensure_ascii=False)}" + ("," if k != "contact" else ""))
     lines.append("}")
     text = "\n".join(lines) + "\n"
@@ -147,7 +152,7 @@ def tex(s):
 def kv(rows):
     """2-col key/value table like the example"""
     body = "\n".join(rf"\textbf{{{tex(k)}}} & {v} \\" for k, v in rows)
-    return "\\begin{tabularx}{\\linewidth}{@{}p{0.27\\linewidth}X@{}}\n" + body + "\n\\end{tabularx}\n"
+    return "\n\n\\begin{tabularx}{\\linewidth}{@{}p{0.27\\linewidth}X@{}}\n" + body + "\n\\end{tabularx}\n"
 
 
 def shot_box(n, s, what, when):
@@ -242,8 +247,8 @@ IMPHNEN | didukung AMD dan Netra Runtime\\[10pt]
 \item Seluruh bukti diambil otomatis (httpx) dari situs apa adanya. Tidak ada temuan yang dipotong atau disembunyikan.
 \item Screenshot tidak diedit. Tim tidak login, tidak mendaftar, tidak deposit, dan tidak mengunduh APK.
 \item Tidak ada data pribadi di dossier ini.
-\item {tex(DEEPSEEK_TODO)}
-\item {tex(CLAUDE_LINE)}
+\item {{}}{tex(DEEPSEEK_TODO)}
+\item {{}}{tex(CLAUDE_LINE)}
 \end{{itemize}}
 \newpage
 """)
@@ -271,16 +276,16 @@ IMPHNEN | didukung AMD dan Netra Runtime\\[10pt]
     # page 4: cluster
     if s["cluster"]:
         rows = "\n".join(rf"\texttt{{{tex(m['domain'])}}} & {tex(m['favicon'] or '-')} & "
-                         rf"{tex((m['tracking'] or '-').replace(', ', ' '))} & {tex(member_classes(m, s))} \\"
+                         rf"{{\scriptsize\raggedright\ttfamily {tex(m['tracking'] or '-')}}} & {tex(member_classes(m, s))} \\"
                          for m in members[:MAX_CLUSTER])
         p4 = (f"Pengelompokan memakai kelas sinyal: {tex(s['cluster_classes'])}. Domain hanya dihubungkan oleh "
               "sinyal kuat (ID pelacak, hash favicon). Tidak ada klaster yang dibentuk dari sinyal lemah saja.\n\n"
-              "{\\small\\begin{tabularx}{\\linewidth}{@{}lp{2.2cm}Xp{2.2cm}@{}}\n"
+              "{\\small\\begin{tabularx}{\\linewidth}{@{}lp{1.6cm}Xp{2.3cm}@{}}\n"
               "\\textbf{Domain} & \\textbf{Favicon mmh3} & \\textbf{Tracker ID} & \\textbf{Kelas sinyal} \\\\ \\hline\n"
               + rows + "\n\\end{tabularx}}\n\n" +
-              kv([("Sinyal penghubung", tex(s["cluster_links"] or "-")),
+              kv([("Sinyal penghubung", tex(s["cluster_links"].replace(" · ", ", ") or "-")),
                   ("SAN sertifikat", "tidak diperiksa, tidak diklaim"),
-                  ("NS pair", tex(s["cluster_ns"] or "tidak ada yang dipakai bersama")),
+                  ("NS pair", tex(s["cluster_ns"].split(" · ")[0].replace(",", ", ") if s["cluster_ns"] else "tidak ada yang dipakai bersama")),
                   ("IP bersama (non-CDN)", tex(s["cluster_ips"] or "tidak ada"))]) +
               "{\\footnotesize Peringatan metodologis: NS pair dan IP dipakai sebagai sinyal kelas lemah, bukan "
               "bukti tunggal. Klaster ini berdiri karena ID pelacak/favicon yang sama.}\n")
