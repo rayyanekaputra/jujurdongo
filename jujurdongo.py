@@ -587,6 +587,40 @@ def cell(r, k):
     return "yes" if k == "submitted" and v else v
 
 
+# verbose links.txt: key -> tracker column (or "country", computed). every key is always written, "-" = blank
+LINK_KEYS = [("status", "live status"), ("country", "country"), ("category", "category"), ("score", "score"),
+             ("match", "match"), ("title", "title"), ("ip", "ip"), ("cname", "cname"), ("asn", "asn"),
+             ("nameserver", "nameserver"), ("registrar", "registrar"), ("tracking", "tracking ids"),
+             ("cert_date", "cert date"), ("cluster", "cluster id"), ("discovery", "discovery method"),
+             ("seed", "seed"), ("found_wib", "found at (WIB)"), ("submitted", "submitted"),
+             ("shot", "evidence link"), ("archive", "archive link")]
+
+
+def links_block(r):
+    """one domain in links.txt: the domain on its own line, then `  key  value` lines"""
+    w = max(len(k) for k, _ in LINK_KEYS)
+    return [r["domain"]] + [f"  {k.ljust(w)}  {' '.join(cell(r, col).split()) or '-'}" for k, col in LINK_KEYS]
+
+
+def parse_links(text):
+    """verbose links.txt -> [{"domain": d, key: value}] ('-' -> ''). header lines (no key block) are skipped"""
+    out, keys = [], {k for k, _ in LINK_KEYS}
+    for block in text.split("\n\n"):
+        lines = [l for l in block.splitlines() if l.strip()]
+        if len(lines) < 2 or lines[0].startswith(" ") or not all(l.startswith("  ") for l in lines[1:]):
+            continue
+        d = {"domain": lines[0].strip()}
+        for l in lines[1:]:
+            k, _, v = l.strip().partition(" ")
+            if k not in keys:
+                break
+            v = v.strip()
+            d[k] = "" if v == "-" else v
+        else:
+            out.append(d)
+    return out
+
+
 def trunc(s, n):
     return s if len(s) <= n else s[:n - 1] + "…"
 
@@ -673,13 +707,11 @@ def export(rows, label="", stamp=None):
     for r in rs:
         md.append("| " + " | ".join(cell(r, k).replace("|", "\\|") for k, _ in VIEW) + " |")
     atomic_write(md_p, "\n".join(md) + "\n")
-    # links.txt (same table, space aligned)
-    lim = {"title": 40, "live status": 32, "match": 40}
-    table = [[h for _, h in VIEW]] + [[trunc(cell(r, k), lim.get(k, 999)) for k, _ in VIEW] for r in rs]
-    w = [max(len(row[i]) for row in table) for i in range(len(VIEW))]
+    # links.txt (verbose: one block per domain, `key  value` per field)
     txt = [*head, "", summary(rows), ""]
-    txt += ["  ".join(v.ljust(w[i]) for i, v in enumerate(row)).rstrip() for row in table]
-    atomic_write(txt_p, "\n".join(txt) + "\n")
+    for r in rs:
+        txt += links_block(r) + [""]
+    atomic_write(txt_p, "\n".join(txt))
     # submission.txt (hostnames only)
     subs = submission_rows(rows)
     atomic_write(sub_p, "\n".join(subs) + ("\n" if subs else ""))
@@ -887,7 +919,7 @@ def export_help():
   AND before OR · no operator = AND · md = export
   type just `export` for export mode (step by step)
   in your tracker: cat = {', '.join(cats) or '—'} · mc = {', '.join(codes) or '—'} · country = {', '.join(countries(rows)) or '—'}
-  writes: links.md (markdown table) · links.txt (plain table)
+  writes: links.md (markdown table) · links.txt (one block per domain, every field)
           submission.txt (← submit this to IMPHNEN, hostnames only, one per line)"""
 
 
@@ -942,7 +974,7 @@ def post_warnings(rows, paths, subs):
 def print_export_result(rows, total, label, paths, subs):
     out(f"  {c('✓', 'green')} exported {len(rows)} of {total} rows" + (f" ({label})" if label else ""))
     w = max(len(p.name) for p in paths)
-    whats = ["markdown table", "plain table",
+    whats = ["markdown table", "domain blocks",
              f"{c('← submit this to IMPHNEN', 'yellow')} · hostnames only, one per line "
              f"({len(subs)}, mode {S['submission']})"]
     for p, what in zip(paths, whats):

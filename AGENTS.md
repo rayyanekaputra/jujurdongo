@@ -43,7 +43,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat |
 | `data/.history` | interactive readline history |
 | `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Header (`export_header()`): banner art, right column = description, then date · time WITA · day, filter, "curated by rayyanekaputra". Never edit by hand |
-| `links-<stamp>.txt` | the same table as plain text, space-aligned |
+| `links-<stamp>.txt` | **verbose**, the default and what submitdongo reads: same header, then one block per domain (domain line, then `  key  value` for every `LINK_KEYS` field, `-` = blank, whitespace collapsed), blank line between. `parse_links()` reads it back |
 | `submission.md` | **THE correct submission method** (summary of the official docs + what we can and cant claim). keep it updated if organizers change the rules |
 | `officials/` | official organizer docs (handbook, playbook, example claims.json + dossier pdf). source for `submission.md`, handbook wins on conflicts |
 | `submitdongo.py` | **planned, not built.** formatter only: verbose `links-*.txt` → `claims.json` + dossier PDF in the exact example format. see `## Not done yet` item 0 |
@@ -129,7 +129,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
 - No network: conftest replaces `cymru_raw` and `net_json` with a function that fails the test, and sets `S["enrich"] = False` so verify tests don't enrich. `test_enrich.py` installs fakes (Cymru text, DoH/IANA/RDAP JSON incl. a 404). New enrich network calls must go through those two functions or get a conftest stub.
 - No httpx, no Chrome: httpx is faked by monkeypatching `subprocess.Popen` (`hx` fixture in `test_verify.py`, which also asserts `stdin=DEVNULL`). CT tiles are built in-test from self-signed certs (`test_ct.py`). The `no_httpx` fixture stubs the urllib fallback.
 - Helpers: `conftest.row(domain, live_status=..., found_at_wib=...)` builds a tracker row (underscores → spaces; it asserts the column exists).
-- Found a real bug while writing a test? Don't fix it in the same pass: mark the test `@pytest.mark.xfail(reason="BUG: ...", strict=True)` and report it. Open ones: `test_shell.py::test_python_minimum_matches_tomllib`.
+- Found a real bug while writing a test? Don't fix it in the same pass: mark the test `@pytest.mark.xfail(reason="BUG: ...", strict=True)` and report it. Open ones: `test_shell.py::test_python_minimum_matches_tomllib`, `test_summary.py::test_overview` (date drift).
 - Known false positives are pinned as current behaviour in `test_scoring.py` (`hototools.jp`, `slot-manager.com`). If noise tuning fixes them, update those cases.
 - Still manual (rare): real httpx/Chrome screenshots, live CT logs, readline redraw. Use a scratchpad copy and `script -qec "... jujurdongo.py" /dev/null` for interactive mode.
 
@@ -140,16 +140,7 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
    - `ai_used` must contain `deepseek` (else the whole submission is 0). The deepseek work happens outside jujurdongo/submitdongo; the user handles it.
    - Open decisions (ask the user): `pdflatex`/texlive as an external dep (not installed; the only way to match the example exactly) vs a stdlib hand-built PDF; sections we cant fill (5 pembayaran, 9 pemeriksaan lebih dalam: `DEEP_*` is off limits) kept with "tidak diperiksa, tidak diklaim" vs dropped; where team name / contact / submission id come from (config?); how ACT ticket ids and urlscan links the user gets by hand get into the export.
    - Depends on the verbose export below and on clusters (item 1, no longer parked).
-0b. **Verbose export (needed for `submitdongo.py`):** `links-*.txt` is the verified selection that submitdongo reads, but today it only has the `VIEW` columns (domain, country, category, status, score, match, title, ip, found at, submitted). It must also carry everything the dossier needs: asn, nameserver, registrar (+ creation date), tracking ids, cname, cert date, evidence link (screenshot path), and the rest of the tracker columns. Keep it parseable by a script (the domain column currently pads to ~190 chars and titles have spaces). Decided (user, 2026-12-06): **per-domain block** in links.txt, one `key  value` line per field, blank line between domains:
-   ```
-   slotjoker107.ph
-     status     up 200
-     asn        AS13335 CLOUDFLARENET
-     registrar  Namecheap · 2026-11-20
-     tracking   G-7XK9QW2LMP
-     shot       data/screenshots/slotjoker107.ph.png
-   ```
-   Open: exact key names/order (all tracker columns + country + cluster id), whether links.md changes too.
+0b. ~~Verbose export~~ **built** (2026-12-06): `links-*.txt` = per-domain blocks with every tracker column + country (`LINK_KEYS`: status country category score match title ip cname asn nameserver registrar tracking cert_date cluster discovery seed found_wib submitted shot archive), `parse_links()` reads it back. links.md is unchanged (still the `VIEW` table). Open: if submitdongo needs more fields, add them to `LINK_KEYS`.
 1. **Needed now for submissions (was parked):** Pivot → `cluster id`. Clusters = operators across different registered domains, ≥2 independent signal classes, weak signals (NS/IP/ASN) never alone (see `submission.md`). Leaning toward *chaining* (union-find): shared tracking ID or dedicated (non-CDN) IP links two rows and links chain; NS pair + registrar + same-day registration is too coincidental to link, show it only as an "also shares" hint. Alternative was priority (each row joins by its strongest signal only), which can split one operator. Group UA IDs on the account part (`UA-12345678`, drop `-1`). Watch for template-leftover GA IDs making giant mixed clusters. Then reverse IP / GA-ID lookups (publicwww/BuiltWith-style) to find mirrors CT missed. Extras: filter aliases (`ns=`, `ga=`, `cluster=`) in export mode help; a `clusters` view. Mockup drafted: lean = list `ID SIZE LIVE LINKED BY` (e.g. `tracking ×2 · ip ×1`), detail = `ls cluster=c1`; open: stable IDs vs renumber by size. Maybe: a "looked, found nothing" marker so manual `enrich` stops retrying blanks.
 2. Archive links (e.g. web.archive.org save) and urlscan evidence
 3. More noise tuning (keywords + country rules: check real `country=none` titles and ID/MY ties); multiple CT logs; parallel tile fetching if lag grows. Found via `summary` on the real tracker (2026-12-01, ~11.8k rows): junk keyword hits `1578lze`, `yf77`, `yf77.mirakilouz`, `43210zx` (~545 rows each, 0 up) and `wd` (2% up); `187.124.114.167` (Hostinger) = 529 gibberish rows, 0 up; hosting auto-subdomains (`cpanel`, `cpcalendars`, `mail`, `webmail`, `autoconfig`, `webdisk`) as noise; template tracking ids `G-XXXXXXXXXX` / `GTM-XXXXXXX` must never link a cluster. Likely operators: `182.23.79.195` (Lintasarta, 258 rows all up), `139.255.196.196` (Linknet, 115)

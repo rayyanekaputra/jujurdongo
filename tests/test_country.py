@@ -184,7 +184,7 @@ def test_export_has_country_column(iso):
     (md, txt, _), _ = j.export(rows, stamp="t")
     assert "| domain | country |" in md.read_text()
     assert "| a.com | ID |" in md.read_text()
-    assert "COUNTRY" in txt.read_text() and " ID " in txt.read_text()
+    assert j.parse_links(txt.read_text())[0]["country"] == "ID"
 
 
 def test_mode_block_country_row():

@@ -49,7 +49,7 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 | `data/state.json` | log ct mana dan berhenti di mana, biar bisa lanjut pas restart |
 | `data/rdap.json` | cache bootstrap rdap iana (tld → server rdap), refresh seminggu sekali |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
-| `links.md` / `links.txt` | tabel yang enak dibaca, digenerate, jangan diedit |
+| `links.md` / `links.txt` | digenerate, jangan diedit. md = tabel enak dibaca, txt = satu blok per domain isi semua field (baris `key  value`, `-` = kosong) |
 | `submission.txt` | hostname doang, satu per baris |
 
 `data/` dan file yang digenerate itu di-gitignore. `config/` di-commit.

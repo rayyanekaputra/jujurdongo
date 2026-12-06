@@ -49,7 +49,7 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | `data/state.json` | which ct log and where it stopped, so restarts resume |
 | `data/rdap.json` | iana rdap bootstrap cache (tld → rdap server), refreshed weekly |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
-| `links.md` / `links.txt` | readable tables, generated, dont edit |
+| `links.md` / `links.txt` | generated, dont edit. md = readable table, txt = one block per domain with every field (`key  value` lines, `-` = blank) |
 | `submission.txt` | hostnames only, one per line |
 
 `data/` and the generated files are gitignored. `config/` is committed.

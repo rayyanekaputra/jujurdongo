@@ -496,3 +496,21 @@ def test_verify_single_batch_no_prefix(iso, no_httpx, capsys):
 
 def test_hms():
     assert (j.hms(5), j.hms(75), j.hms(3700)) == ("5s", "1m15s", "1h01m")
+
+
+def test_links_txt_verbose_blocks(iso):
+    rows = {"a.com": row("a.com", live_status="up 200", title="Slot  Gacor | resmi", asn="AS13335 CLOUDFLARENET",
+                         registrar="Namecheap · 2026-11-20", tracking_ids="G-7XK9QW2LMP",
+                         evidence_link="data/screenshots/a.com.png", submitted="2026-12-01"),
+            "b.com": row("b.com")}
+    (_, txt, _), _ = j.export(rows, stamp="t")
+    text = txt.read_text()
+    assert "\na.com\n  status      up 200\n" in text
+    got = {d["domain"]: d for d in j.parse_links(text)}
+    assert set(got) == {"a.com", "b.com"}
+    a = got["a.com"]
+    assert list(a) == ["domain"] + [k for k, _ in j.LINK_KEYS]
+    assert a["title"] == "Slot Gacor | resmi" and a["asn"] == "AS13335 CLOUDFLARENET"
+    assert a["registrar"] == "Namecheap · 2026-11-20" and a["tracking"] == "G-7XK9QW2LMP"
+    assert a["shot"] == "data/screenshots/a.com.png" and a["submitted"] == "yes"
+    assert got["b.com"]["asn"] == "" and "  asn         -" in text
