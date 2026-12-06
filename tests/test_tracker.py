@@ -505,7 +505,7 @@ def test_links_txt_verbose_blocks(iso):
             "b.com": row("b.com")}
     (_, txt, _), _ = j.export(rows, stamp="t")
     text = txt.read_text()
-    assert "\na.com\n  status      up 200\n" in text
+    assert "\na.com\n  status           up 200\n" in text
     got = {d["domain"]: d for d in j.parse_links(text)}
     assert set(got) == {"a.com", "b.com"}
     a = got["a.com"]
@@ -513,4 +513,5 @@ def test_links_txt_verbose_blocks(iso):
     assert a["title"] == "Slot Gacor | resmi" and a["asn"] == "AS13335 CLOUDFLARENET"
     assert a["registrar"] == "Namecheap · 2026-11-20" and a["tracking"] == "G-7XK9QW2LMP"
     assert a["shot"] == "data/screenshots/a.com.png" and a["submitted"] == "yes"
-    assert got["b.com"]["asn"] == "" and "  asn         -" in text
+    assert got["b.com"]["asn"] == "" and "  asn              -" in text
+    assert a["registrable"] == "a.com" and a["claims"] == "ADS_AUDIT" and a["pick"] == ""

@@ -583,6 +583,8 @@ def summary(rows, colored=False):
 def cell(r, k):
     if k == "country":
         return country(r)
+    if k in VIRTUAL:
+        return _XV.get(r["domain"], {}).get(k, "")
     v = r[k]
     return "yes" if k == "submitted" and v else v
 
@@ -593,7 +595,65 @@ LINK_KEYS = [("status", "live status"), ("country", "country"), ("category", "ca
              ("nameserver", "nameserver"), ("registrar", "registrar"), ("tracking", "tracking ids"), ("favicon", "favicon"),
              ("cert_date", "cert date"), ("cluster", "cluster id"), ("discovery", "discovery method"),
              ("seed", "seed"), ("found_wib", "found at (WIB)"), ("submitted", "submitted"),
-             ("shot", "evidence link"), ("archive", "archive link")]
+             ("shot", "evidence link"), ("archive", "archive link"),
+             ("registrable", "registrable"), ("pick", "pick"), ("claims", "claims"),
+             ("cluster_size", "cluster_size"), ("cluster_live", "cluster_live"), ("cluster_classes", "cluster_classes"),
+             ("cluster_links", "cluster_links"), ("cluster_ips", "cluster_ips"), ("cluster_ns", "cluster_ns")]
+# computed at export time from the whole tracker (clusters + claims), not tracker columns
+VIRTUAL = {"registrable", "pick", "claims", "cluster_size", "cluster_live", "cluster_classes", "cluster_links",
+           "cluster_ips", "cluster_ns"}
+_XV = {}
+
+
+def claimable(r, g=None):
+    """item codes this row can honestly back with what we have (see submission.md). g = its cluster"""
+    up = st_word(r["live status"]) == "up"
+    items = []
+    if up and r["title"] and r["evidence link"] and (ROOT / r["evidence link"]).is_file():
+        items.append("EVID_BASIC")
+    if up and r["ip"] and r["asn"] and r["archive link"]:
+        items.append("EVID_ACTIVE")
+    if up and r["category"] == "judi" and r["title"]:
+        items.append("EVID_KEYWORD")
+    if up and r["asn"] and r["nameserver"] and r["registrar"]:
+        items.append("EVID_FINGERPRINT")
+    if up and r["tracking ids"]:
+        items.append("ADS_AUDIT")
+    if up and g:
+        live = {registrable(x["domain"]) for x in g["rows"] if st_word(x["live status"]) == "up"}
+        items.append("KLASTER_SIG1")
+        if len(classes(g)) >= 2:
+            items.append("KLASTER_SIG2")
+            if len(g["regs"]) >= 3:
+                items.append("KLASTER_3")
+        if len(live) >= 10:
+            items.append("KLASTER_10")
+    return items
+
+
+def export_extras(allrows):
+    """domain -> virtual link fields. pick=seed marks the one row per cluster with the most claims"""
+    xv = {}
+    for g in find_clusters(allrows.values()):
+        live = len({registrable(x["domain"]) for x in g["rows"] if st_word(x["live status"]) == "up"})
+        fmt = lambda d: " · ".join(f"{v} ×{n}" for v, n in d.items())
+        info = {"cluster_size": str(len(g["regs"])), "cluster_live": str(live),
+                "cluster_classes": ", ".join(classes(g)),
+                "cluster_links": " · ".join(f"{k} {fmt(v)}" for k, v in g["links"].items()),
+                "cluster_ips": fmt(g["ips"]), "cluster_ns": fmt(dict(list(g["ns"].items())[:3]))}
+        best = None
+        for r in g["rows"]:
+            cl = claimable(r, g)
+            xv[r["domain"]] = {**info, "claims": ",".join(cl)}
+            key = (len(cl), r["domain"] == registrable(r["domain"]), -len(r["domain"]))
+            if cl and r["category"] == "judi" and (best is None or key > best[0]):   # never seed non-judol (-2)
+                best = (key, r["domain"])
+        if best:
+            xv[best[1]]["pick"] = "seed"
+    for d, r in allrows.items():
+        x = xv.setdefault(d, {"claims": ",".join(claimable(r))})
+        x["registrable"] = registrable(d)
+    return xv
 
 
 def links_block(r):
@@ -699,6 +759,8 @@ def export(rows, label="", stamp=None):
     returns (paths, submission hostnames)"""
     md_p, txt_p, sub_p = paths = export_paths(stamp)
     rs = ordered(rows)
+    _XV.clear()
+    _XV.update(export_extras({**load(), **rows}))
     head = export_header(label)
     # links.md
     md = ["```", *head, "```\n", f"**{summary(rows)}**\n",

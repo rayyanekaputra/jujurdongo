@@ -58,3 +58,28 @@ def test_cmd_cluster_writes_ids(iso, capsys):
 
 def test_parse_hx_keeps_favicon():
     assert j.parse_hx({"input": "a.com", "status_code": 200, "favicon": "-1"})["favicon"] == "-1"
+
+
+def test_claims_and_seed_pick(iso, tmp_path):
+    shot = j.ROOT / "data/screenshots/a.com.png"
+    shot.parent.mkdir(parents=True, exist_ok=True)
+    shot.write_bytes(b"\x89PNG\r\n\x1a\n")
+    full = dict(live_status="up 200", category="judi", title="SLOT GACOR", ip="5.5.5.5", asn=VPS,
+                nameserver="a.ns,b.ns", registrar="X · 2026-11-01", tracking_ids="G-AAAAAAAAAA")
+    track(row("a.com", evidence_link="data/screenshots/a.com.png", **full),
+          row("b.net", **full), row("c.org", **full),
+          row("solo.com", live_status="up 200", category="judi", title="TOGEL"))
+    xv = j.export_extras(j.load())
+    assert xv["a.com"]["claims"] == ("EVID_BASIC,EVID_KEYWORD,EVID_FINGERPRINT,ADS_AUDIT,"
+                                     "KLASTER_SIG1,KLASTER_SIG2,KLASTER_3")
+    assert xv["a.com"]["pick"] == "seed" and "pick" not in xv["b.net"]
+    assert xv["a.com"]["cluster_classes"] == "konten, infra" and xv["a.com"]["cluster_size"] == "3"
+    assert xv["a.com"]["cluster_links"] == "tracker G-AAAAAAAAAA ×3"
+    assert xv["solo.com"] == {"claims": "EVID_KEYWORD", "registrable": "solo.com"}
+
+
+def test_non_judol_cluster_gets_no_seed(iso):
+    track(row("a.com", live_status="up 200", tracking_ids="G-AAAAAAAAAA", title="News"),
+          row("b.net", live_status="up 200", tracking_ids="G-AAAAAAAAAA", title="News"))
+    xv = j.export_extras(j.load())
+    assert "KLASTER_SIG1" in xv["a.com"]["claims"] and not any(x.get("pick") for x in xv.values())
