@@ -958,6 +958,26 @@ def mode_block(allrows, advanced=False):
     return "\n".join(lines)
 
 
+def rmode_block(checks):
+    b = lambda w: c(w, "bold")
+    d = lambda w: c(w, "dim")
+    dot = d(" · ")
+    lab = lambda w: d(w.ljust(10))
+    lines = ["  ── recheck mode · overwrites what the tracker has ──", d("  you can type:"),
+             f"    {lab('filter')} {b('up')}{dot}{b('down')}{dot}{b('alive')}{dot}{b('judi')}{dot}"
+             f"{c('score>=6', 'red', 'bold')}{dot}{b('country=id')} …  {d('(same as ls/export · empty = all rows)')}"]
+    for i, (k, desc) in enumerate(CHECKS.items()):
+        on = c("[on] ", "green", "bold") if k in checks else d("[off]")
+        lines.append(f"    {lab('checks' if i == 0 else '')} {b(('+' + k).ljust(8))} {on} {d(desc)}")
+    lines += [f"    {lab('')} {b('+all'.ljust(8))}       {d('every check · -name turns one off')}",
+              f"    {lab('utilities')} {b('ls')} {d('(preview 5 rows)')}{dot}{b('reset')}{dot}{b('help')}",
+              f"    {lab('finish')} {b('go')} {d('(run)')}{dot}{b('q')} {d('(leave, nothing checked)')}",
+              d("  examples:"),
+              f"    {lab('evidence')} {b('up and')} {c('score>=6', 'red', 'bold')} {b('+ss')}  {d('→')}  {b('go')}",
+              f"    {lab('safe')} {b('judi -status +asn +reg')}  {d('→')}  {b('go')}   {d('(never touches the targets)')}"]
+    return "\n".join(lines)
+
+
 def mode_label(tokens):
     lab, prev = [], None
     for t in tokens:
@@ -1300,8 +1320,11 @@ class Spinner:
             sys.stderr.flush()
 
 
-def verify_domains(doms, quiet=False):
-    """probe doms, write results into tracker (rows must already exist)"""
+def verify_domains(doms, quiet=False, ss=None, auto_enrich=None):
+    """probe doms, write results into tracker (rows must already exist).
+    ss / auto_enrich: None = follow S["ss"] / S["enrich"]"""
+    ss = S["ss"] if ss is None else ss
+    auto_enrich = S["enrich"] if auto_enrich is None else auto_enrich
     doms = list(dict.fromkeys(doms))
     if not doms:
         return {}
@@ -1341,7 +1364,7 @@ def verify_domains(doms, quiet=False):
                 sp.msg = f"checking {i}/{n} · {d} (urllib)"
                 res[d] = urllib_check(d)
                 vlog(f"{d}: {res[d]['live status']} (urllib)")
-    if hx and S["ss"] and not failed:
+    if hx and ss and not failed:
         targets = {d: v["_url"] or d for d, v in res.items()
                    if st_word(v["live status"]) in ("up", "redirected")}
         if targets:
@@ -1370,7 +1393,7 @@ def verify_domains(doms, quiet=False):
             if not quiet:
                 out(result_line(r, dw))
         save(rows)
-    if S["enrich"]:
+    if auto_enrich:
         enrich(doms, quiet=quiet)
     return res
 
@@ -1384,14 +1407,87 @@ def result_line(r, dw=30):
             f"{c(trunc(r['title'], 48), 'bold') if r['title'] else ''}  {c(r['ip'], 'dim')}").rstrip()
 
 
+CHECKS = {"status": "httpx again: status title ip tracking favicon",
+          "ss": "screenshots (runs site js in headless chrome)",
+          "asn": "team cymru", "ns": "nameserver via doh", "reg": "registrar via rdap"}
+CHECK_SRC = {"asn": "asn", "ns": "nameserver", "reg": "registrar"}
+
+
+def default_checks():
+    return {"status"} | ({"ss"} if S["ss"] else set())
+
+
+def split_checks(words, checks=None):
+    """pull +check / -check tokens out of words -> (checks, rest). raises ValueError on an unknown check"""
+    checks = set(default_checks() if checks is None else checks)
+    rest = []
+    for w in words:
+        if len(w) > 1 and w[0] in "+-" and w[1:].isalpha():
+            name = w[1:].lower()
+            if name not in CHECKS and name != "all":
+                raise ValueError(f"unknown check '{name}' (checks: {' '.join(CHECKS)} all)")
+            names = set(CHECKS) if name == "all" else {name}
+            checks = checks | names if w[0] == "+" else checks - names
+        else:
+            rest.append(w)
+    return checks, rest
+
+
+def shot_targets(rows):
+    """{domain: url} for up/redirected rows, from the tracker (no httpx pass): redirected -> final host"""
+    t = {}
+    for r in rows:
+        st = r["live status"]
+        if st_word(st) == "up":
+            t[r["domain"]] = r["domain"]
+        elif st_word(st) == "redirected":
+            t[r["domain"]] = st.split("→")[-1].strip() or r["domain"]
+    return t
+
+
+def recheck(doms, checks):
+    """run the chosen checks on doms. status = httpx pass (+ss inside it), asn/ns/reg = enrich redo"""
+    doms = list(dict.fromkeys(doms))
+    srcs = {CHECK_SRC[k] for k in checks if k in CHECK_SRC}
+    if "status" in checks:
+        verify_domains(doms, ss="ss" in checks, auto_enrich=False if srcs else None)
+    elif "ss" in checks:
+        hx, _ = find_httpx()
+        with LOCK:
+            rows = load()
+        targets = shot_targets(rows[d] for d in doms if d in rows)
+        if not hx:
+            err("screenshots need projectdiscovery httpx · skipped")
+        elif not targets:
+            out(c("  (no up/redirected rows to screenshot · run status first)", "dim"))
+        else:
+            with Spinner(f"screenshotting {len(targets)} (0/{len(targets)} done)…") as sp:
+                got = shoot(hx, targets, sp)
+            with LOCK:
+                rows = load()
+                for d, ev in got.items():
+                    if d in rows:
+                        rows[d]["evidence link"] = ev
+                save(rows)
+            out(c(f"  screenshots: {len(got)}/{len(targets)}", "dim"))
+    if srcs and enrich(doms, redo=True, sources=srcs) is None:
+        out(c("  (nothing to look up · asn/ns/reg need answered rows)", "dim"))
+
+
 def cmd_recheck(args):
+    try:
+        checks, args = split_checks(args)
+    except ValueError as e:
+        return err(e)
+    if not checks:
+        return err("no checks on · e.g. recheck up +status")
     rs = filter_rows(load().values(), args)
     if rs is None:
         return
     doms = [r["domain"] for r in rs]
     if not doms:
         return out(c("  (nothing to recheck)", "dim"))
-    verify_domains(doms)
+    recheck(doms, checks)
 
 
 # --- enrich: free sources only (team cymru whois, DoH, RDAP) ------------
@@ -1571,13 +1667,15 @@ def enrich_rdap(todo, got, redo, sp):
             got[d]["registrar"] = cache[reg]
 
 
-def enrich(doms, redo=False, quiet=False):
-    """fill blank enrich columns for answered rows -> {domain: fields}. None if nothing to do"""
+def enrich(doms, redo=False, quiet=False, sources=None):
+    """fill blank enrich columns for answered rows -> {domain: fields}. None if nothing to do.
+    sources = subset of ENRICH_COLS to run (None = all)"""
+    cols = tuple(k for k in ENRICH_COLS if sources is None or k in sources)
     with LOCK:
         rows = load()
     todo = [rows[d] for d in dict.fromkeys(doms) if d in rows
             and st_word(rows[d]["live status"]) in ANSWERED
-            and (redo or any(not rows[d][k] for k in ENRICH_COLS))]
+            and (redo or any(not rows[d][k] for k in cols))]
     if not todo:
         return None
     got = {r["domain"]: {} for r in todo}
@@ -1587,7 +1685,7 @@ def enrich(doms, redo=False, quiet=False):
                           ("nameserver", "nameserver", lambda sp: enrich_ns(todo, got, redo, sp)),
                           ("registrar", "registrar", lambda sp: enrich_rdap(todo, got, redo, sp))):
         want = sum(1 for r in todo if redo or not r[key])
-        if not want:
+        if not want or key not in cols:
             continue
         t = time.time()
         msg = f"{name} · cymru bulk · {want} ip{'s' * (want > 1)}…" if key == "asn" else f"{name} 0/{want}"
@@ -2701,7 +2799,10 @@ HELP_CMD = {
     "ct": "ct start | stop | status\n  start   poller in the background\n  stop    stop it\n  status  log, position, lag, names seen, hits\n  polls the let's encrypt tiled CT log; hits go to data/candidates.csv.\n  position is saved in data/state.json so restarts resume.\n  example: ct start · ct status",
     "pending": "pending [N]\n  CT candidates with score >= min-score that arent in the tracker yet.",
     "verify": "verify\n  adds pending candidates to the tracker and probes them:\n  httpx -j -sc -title -location -fr -ip -cname -td -server -er <tracking ids>\n  [+ ss/mc/ms/proxy settings]",
-    "recheck": "recheck [filter]\n  re-verify tracked domains. filter as in ls, e.g. recheck down · recheck down and score>=6",
+    "recheck": "recheck [filter] [+check -check]\n  redo checks on tracked rows, overwrites what the tracker has. filter as in ls\n"
+               "  checks: +status (httpx, default on) +ss (screenshots) +asn +ns +reg +all · -name turns one off\n"
+               "  just recheck in the shell = recheck mode (pick filter + checks, then go)\n"
+               "  example: recheck down · recheck up +ss · recheck judi -status +asn +reg",
     "enrich": "enrich [all] [filter]\n  fills asn, nameserver, registrar for rows that answered\n  (team cymru whois, DoH, RDAP; all free, no key).\n  runs after every verify unless set enrich off / [enrich] auto = false.\n  only blank fields are filled; enrich all redoes them. filter as in ls",
     "ls": "ls [filter]\n  up (2xx) | redirected | forbidden | not-found | error | alive (any answer) | down | filtered | pending | new (found today) | unsubmitted | submitted | <text>\n  same filters as export: ls up and score>=6 · ls match=gacor · ls judi or pending\n  a plain word that isnt a filter matches a category or part of the domain",
     "show": "show <domain>\n  every tracker column for one domain",
@@ -2728,6 +2829,7 @@ class Shell:
         self.quiet, self.ct, self.ct_thread, self.reading = quiet, None, None, False
         self.xmode, self.xcount = None, 0          # export mode: filter tokens, matching rows
         self.cmode = None                          # config mode: snapshot of S on entry
+        self.rmode = None                          # recheck mode: {"f": filter words, "checks": set}
         self.wlock = threading.Lock()
         try:
             import readline
@@ -2741,6 +2843,9 @@ class Shell:
             n = len(self.c_changed())
             tail = f" ({n} unsaved)" if n else ""
             return (f"\001\x1b[1;35m\002config\001\x1b[0m\002{tail}> " if COLOR else f"config{tail}> ")
+        if self.rmode is not None:
+            tail = f" ({self.r_count()} rows · {' '.join(k for k in CHECKS if k in self.rmode['checks']) or 'no checks'})"
+            return (f"\001\x1b[1;32m\002recheck\001\x1b[0m\002{tail}> " if COLOR else f"recheck{tail}> ")
         if self.xmode is not None:
             return (f"\001\x1b[1;36m\002export\001\x1b[0m\002 ({self.xcount})> " if COLOR
                     else f"export ({self.xcount})> ")
@@ -3007,6 +3112,72 @@ class Shell:
             self.x_report(allrows)
         return True
 
+    # recheck mode
+    def do_recheck(self, args):
+        if args:
+            return cmd_recheck(args)
+        self.rmode = {"f": [], "checks": default_checks()}
+        out(rmode_block(self.rmode["checks"]))
+
+    def r_rows(self, words=None):
+        return filter_rows(load().values(), self.rmode["f"] if words is None else words) or []
+
+    def r_count(self):
+        return len(self.r_rows())
+
+    def r_report(self, mark="✓"):
+        n = self.r_count()
+        on = " ".join(k for k in CHECKS if k in self.rmode["checks"]) or "no checks"
+        lab = " ".join(self.rmode["f"]) or "(all rows)"
+        out(f"  {c(mark, 'green')} {lab.ljust(32)} {c(f'→ {n} rows', 'red' if not n else 'bold')}"
+            f"  {c('· ' + on, 'dim')}")
+
+    def recheck_step(self, line):
+        words = line.split()
+        if not words:
+            return True
+        cmd = words[0].lower()
+        if cmd in ("q", "back", "quit", "exit"):
+            self.rmode = None
+            out(c("  left recheck mode, nothing checked", "dim"))
+        elif cmd == "recheck":
+            out(c("  youre in recheck mode, dongo", "yellow", "bold") + c(" · go = run · q = leave", "dim"))
+        elif cmd == "help":
+            out(rmode_block(self.rmode["checks"]))
+        elif cmd == "ls":
+            rows = ordered({r["domain"]: r for r in self.r_rows()})
+            out(c(f"  {' '.join(self.rmode['f']) or '(all rows)'} → {len(rows)} rows", "dim"))
+            lim = None if words[1:2] == ["all"] else 5
+            if rows:
+                print_rows(rows[:lim])
+            if lim and len(rows) > lim:
+                out(c(f"  … {len(rows) - lim} more (ls all to see every row)", "dim"))
+        elif cmd == "reset":
+            self.rmode = {"f": [], "checks": default_checks()}
+            self.r_report("↶")
+        elif cmd == "go":
+            rows = self.r_rows()
+            if not self.rmode["checks"]:
+                return err("no checks on · +status +ss +asn +ns +reg") or True
+            if not rows:
+                return err("0 rows match · reset first, nothing checked") or True
+            checks = self.rmode["checks"]
+            self.rmode = None
+            recheck([r["domain"] for r in rows], checks)
+            out(c("  (back to main prompt)", "dim"))
+        else:
+            try:
+                checks, rest = split_checks(words, self.rmode["checks"])
+            except ValueError as e:
+                return err(e) or True
+            rest = [w for w in join_ops(rest) if w.lower() not in ("and", "only")]
+            new = self.rmode["f"] + rest
+            if rest and filter_rows([], new) is None:
+                return out(c("  filter unchanged · type help to see what you can type", "dim")) or True
+            self.rmode = {"f": new, "checks": checks}
+            self.r_report()
+        return True
+
     def do_clear(self, args):
         if self.ct_running():
             return err("ct is running — ct stop first, or it writes state/candidates right back")
@@ -3025,7 +3196,7 @@ class Shell:
 
     def table(self):
         t = {k: v[0] for k, v in COMMANDS.items() if k not in ("ct", "run")}
-        t.update(ct=self.do_ct, set=self.do_set, config=self.do_config, export=self.do_export, md=self.do_export, clear=self.do_clear, help=self.do_help,
+        t.update(recheck=self.do_recheck, ct=self.do_ct, set=self.do_set, config=self.do_config, export=self.do_export, md=self.do_export, clear=self.do_clear, help=self.do_help,
                  guide=lambda a: self.guide(), deps=cmd_deps, about=cmd_about,
                  status=lambda a: self.status_line())
         return t
@@ -3038,6 +3209,9 @@ class Shell:
                      "help", "q"] if len(words) < 2 and not line.endswith(" ") else
                     list(SETTABLE) if words[0] in ("set", "unset") else ["toml", "kw", "re", "-y"]
                     if words[0] == "reset" else ["show", "add", "rm", "re", "test"] if words[0] == "kw" else [])
+        elif self.rmode is not None:
+            opts = (export_choices(load().values()) + ["ls", "reset", "go", "q", "help"]
+                    + [f"{p}{k}" for k in [*CHECKS, "all"] for p in "+-"])
         elif self.xmode is not None:
             opts = export_choices(load().values()) + MODE_WORDS + [f"{k}=" for k in query_keys()]
             if words[:1] == ["ls"] and (len(words) > 1 or line.endswith(" ")):
@@ -3088,6 +3262,8 @@ class Shell:
 
     def dispatch(self, line):
         import difflib
+        if self.rmode is not None:
+            return self.recheck_step(line)
         if self.xmode is not None:
             return self.export_step(line)
         if self.cmode is not None:
@@ -3127,6 +3303,8 @@ class Shell:
                     line = input(self.prompt())
                 except KeyboardInterrupt:
                     print()
+                    if self.rmode is not None:
+                        self.recheck_step("q")
                     if self.xmode is not None:
                         self.xmode = None
                         out(c("  left export mode, nothing written", "dim"))
@@ -3593,6 +3771,11 @@ def build_parser():
     g.add_argument("--all", action="store_true", help="print every CT name (noisy)")
     g.add_argument("--interval", type=int, help="CT poll seconds (default 10)")
     g.add_argument("--verify-every", type=int, help="run: verify batch seconds (default 60)")
+    g = ap.add_argument_group("recheck (checks, default status [+ss with --ss])")
+    g.add_argument("--asn", action="store_true", help="recheck: redo asn (team cymru)")
+    g.add_argument("--ns", action="store_true", help="recheck: redo nameserver (doh)")
+    g.add_argument("--reg", action="store_true", help="recheck: redo registrar (rdap)")
+    g.add_argument("--no-status", action="store_true", help="recheck: skip the httpx pass (no target contact unless --ss)")
     ap.add_argument("--submission", choices=["up", "all", "unsubmitted"], help="submission.txt rows")
     ap.add_argument("-y", "--yes", action="store_true", help="config/kw reset: dont ask")
     return ap
@@ -3618,6 +3801,8 @@ def main():
         return interactive(a.quiet)
     if a.cmd not in COMMANDS:
         sys.exit(f"unknown command '{a.cmd}'. commands: {', '.join(COMMANDS)}")
+    if a.cmd == "recheck":
+        a.args += [f"+{k}" for k in ("asn", "ns", "reg") if getattr(a, k)] + ["-status"] * a.no_status
     COMMANDS[a.cmd][0](a.args)
 
 

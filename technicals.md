@@ -22,7 +22,9 @@ its all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptograp
 ./jujurdongo.py pending [n]          candidates waiting for verify
 ./jujurdongo.py verify               httpx on all pending
 ./jujurdongo.py add <domain...>      add + verify by hand (urls are fine, they get cleaned)
-./jujurdongo.py recheck [filter]     re-verify tracked domains, e.g. recheck down and score>=6
+./jujurdongo.py recheck [filter] [+check -check]   redo checks, overwrites. checks: +status (default) +ss +asn +ns +reg +all
+                                                  e.g. recheck up +ss · recheck judi -status +asn (cli: --asn --ns --reg --no-status)
+                                                  plain `recheck` in the shell = recheck mode (filter + checks, then go)
 ./jujurdongo.py enrich [all] [filter] fill asn, nameserver, registrar (runs after verify too)
 ./jujurdongo.py cluster [c1]         group operators by shared tracking id / favicon, write cluster id · c1 = members
 ./jujurdongo.py ls [filter]          same filters as export (up, score>=6, match=gacor, judi or pending…) or <text>; shows the score, country, which keywords hit, and infra (asn · registrar · domain age)

@@ -22,7 +22,9 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py pending [n]          kandidat yang nunggu verify
 ./jujurdongo.py verify               httpx ke semua yang pending
 ./jujurdongo.py add <domain...>      tambah + verify manual (url juga boleh, nanti dibersihin)
-./jujurdongo.py recheck [filter]     verify ulang domain di tracker, misal recheck down and score>=6
+./jujurdongo.py recheck [filter] [+cek -cek]   ulang cek, nimpa isi tracker. cek: +status (default) +ss +asn +ns +reg +all
+                                              misal recheck up +ss · recheck judi -status +asn (cli: --asn --ns --reg --no-status)
+                                              `recheck` doang di shell = recheck mode (filter + cek, terus go)
 ./jujurdongo.py enrich [all] [filter] isi asn, nameserver, registrar (jalan otomatis habis verify juga)
 ./jujurdongo.py cluster [c1]         kelompokin operator dari tracking id / favicon yang sama, nulis cluster id · c1 = anggotanya
 ./jujurdongo.py ls [filter]          filter sama kayak export (up, score>=6, match=gacor, judi or pending…) atau <teks>; skor, country, keyword yang kena, dan infra (asn · registrar · umur domain) ikut tampil

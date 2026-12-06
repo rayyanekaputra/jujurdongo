@@ -365,7 +365,7 @@ def test_ls_score_column(capsys):
 def test_recheck_filter(monkeypatch):
     _scored()
     got = []
-    monkeypatch.setattr(j, "verify_domains", lambda d: got.extend(d))
+    monkeypatch.setattr(j, "verify_domains", lambda d, **k: got.extend(d))
     j.cmd_recheck(["down", "and", "score>=3"])
     assert got == ["togel.net"]
     got.clear()
