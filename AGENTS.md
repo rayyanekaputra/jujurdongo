@@ -48,6 +48,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `officials/` | official organizer docs (handbook, playbook, example claims.json + dossier pdf). source for `submission.md`, handbook wins on conflicts |
 | `submitdongo.py` | **formatter only** (built 2026-12-06): `submitdongo.py <links.txt>` lists `pick=seed` rows, `submitdongo.py <links.txt> <seed…>` writes `submissions/<seed>/claims.json` + `.tex` + `.pdf` (pdflatex). Fixed 8-page bahasa layout like the example, so `evidence_page` comes from `ITEMS` (EVID→3, KLASTER→4, ADS→6); `check_pages()` refuses a pdf whose sections moved. `found_at` = screenshot mtime. cluster table + `cluster_claim` capped at `MAX_CLUSTER`. Team/contact from gitignored `config/submit.toml` (defaults `rayyan.` / `[PUT CONTACT EMAIL HERE]`) |
 | `submissions/` | submitdongo output, gitignored |
+| `submitdongo.md` | user guide for submitdongo (steps, page layout, claims, troubleshooting). update it when submitdongo changes |
 | `submission-<stamp>.txt` | candidate list, **not** the official submission (see `submission.md`): hostnames only (domains + subdomains, no paths/queries), one per line |
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
 | `pytest.ini` | `testpaths = tests`, `pythonpath = .` |
