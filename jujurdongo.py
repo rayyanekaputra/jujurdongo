@@ -1218,6 +1218,15 @@ def place_shot(dom, png):
     return str((SHOTS / f"{dom}.png").relative_to(ROOT))
 
 
+def save_shot(dom, ev):
+    """write one evidence link right away, so a stopped pass keeps what it got"""
+    with LOCK:
+        rows = load()
+        if dom in rows:
+            rows[dom]["evidence link"] = ev
+            save(rows)
+
+
 def shoot(hx, targets, sp=None):
     """targets {domain: url} -> {domain: evidence path}; separate pass without -fr.
     -t 5: at the default 50 threads headless chrome yields ~0 pngs"""
@@ -1242,6 +1251,7 @@ def shoot(hx, targets, sp=None):
         ev = place_shot(d, sp_) if sp_ else ""
         if ev:
             got[d] = ev
+            save_shot(d, ev)
         why = "ok" if ev else "no screenshot_path" if not sp_ else "not a valid png (0-byte/missing)"
         if sp:
             sp.msg = f"screenshotting {len(seen)}/{len(targets)} · {d} {'✓' if ev else '✗'}"

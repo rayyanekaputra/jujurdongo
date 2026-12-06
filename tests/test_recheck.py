@@ -106,3 +106,27 @@ def test_shell_mode_q_and_oneliner(monkeypatch):
     assert sh.rmode is None and not got
     sh.dispatch("recheck up +asn")
     assert got == [{"status", "asn"}] and sh.rmode is None
+
+
+def _fake_shot(tmp_path, monkeypatch, stop_after):
+    """fake run_hx: httpx writes a png per target, reports it, then ctrl+c after stop_after"""
+    def run_hx(cmd, timeout, on_json):
+        out = j.Path(cmd[cmd.index("-srd") + 1])
+        urls = j.Path(cmd[cmd.index("-l") + 1]).read_text().split()
+        for i, u in enumerate(urls):
+            png = out / "screenshot" / u / "x.png"
+            png.parent.mkdir(parents=True)
+            png.write_bytes(b"\x89PNG\r\n\x1a\n...")
+            if i == stop_after:
+                raise KeyboardInterrupt
+            on_json({"input": u, "screenshot_path": str(png)})
+        return 0, ""
+    monkeypatch.setattr(j, "run_hx", run_hx)
+
+
+def test_shot_saved_right_away(tmp_path, monkeypatch):
+    _rows()
+    _fake_shot(tmp_path, monkeypatch, stop_after=1)
+    with pytest.raises(KeyboardInterrupt):
+        j.shoot("httpx", {"slot.com": "slot.com", "togel.net": "togel2.net"})
+    assert j.load()["slot.com"]["evidence link"] == "data/screenshots/slot.com.png"
