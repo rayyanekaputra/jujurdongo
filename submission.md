@@ -61,7 +61,7 @@ submit at `imphnen.dev/hackaton-anti-judol/submit`, both files every time.
 
 - one page = one topic. evidence as **selectable text** (urls, ids, numbers). screenshots are extra
 - the organizers AI reads the page you point to plus one before and one after. a page with almost no text → "waiting for organizers", not in the live score
-- a "Metode" part saying what deepseek did (handbook 4.2)
+- a "Metode" part saying what deepseek did (handbook 4.2). submitdongo writes `[PUT WHAT DEEPSEEK DO HERE]` there, the user fills it in by hand
 - dont paste long curl dumps: organizers refetch html, headers, ip/asn, dns, favicon, certs and tracker ids themselves. only paste what backs a claim
 - quoted text must really be in the raw response, not just the pdf
 
@@ -154,7 +154,7 @@ our hard rules still win over the handbook (no login/register/deposit/APK, no ma
 ## checklist before sending
 - [ ] seed normalized; for an update, exactly the same seed
 - [ ] `found_at` within the last 24h, site still live
-- [ ] `ai_used` says deepseek, dossier has a "Metode" part
+- [ ] `ai_used` says deepseek, "Metode" placeholder `[PUT WHAT DEEPSEEK DO HERE]` replaced by hand
 - [ ] every `evidence_page` is the right physical page and really backs the item
 - [ ] cluster uses ≥2 signal classes, not just NS/ip
 - [ ] one seed per registered domain
