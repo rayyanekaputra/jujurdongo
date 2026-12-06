@@ -36,7 +36,7 @@ nama filenya ada timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disub
 
 habis verify, baris yang hidup otomatis diisi asn, nameserver, registrar + tanggal dibuat, sama tracking id (ga/gtm/fb pixel). semua dari sumber gratis (team cymru, dns-over-https, rdap), nggak pakai api key. `enrich` buat ngisi yang kosong manual, `show <domain>` buat lihat, dan bisa difilter: `ls asn=tencent`.
 
-`cluster` ngelompokin situs yang hidup jadi operator: domain beda yang tracking id atau favicon-nya sama. ip / nameserver yang sama cuma pendukung, nggak pernah nyambungin sendiri (aturan hackathon). jalanin habis enrich, `cluster c1` buat lihat satu. terus `export alive`, `./submitdongo.py links-….txt` nampilin seed, `./submitdongo.py links-….txt <seed>` nulis `submissions/<seed>/claims.json` + pdf dossier (bahasa, butuh texlive).
+`cluster` ngelompokin situs yang hidup jadi operator: domain beda yang tracking id atau favicon-nya sama. ip / nameserver yang sama cuma pendukung, nggak pernah nyambungin sendiri (aturan hackathon). jalanin habis enrich, `cluster c1` buat lihat satu. terus `export alive`, `./submitdongo.py links-….txt` bikin semua seed (`--list` cuma nampilin, atau sebut seed-nya kalau mau sebagian) ke `submissions/<seed>/claims.json` + pdf dossier (bahasa, butuh texlive).
 
 `summary` nampilin ringkasan tracker yang berwarna. `summary kw`, `infra`, `country`, `ct`, `domain`, `ip` sama `status` lebih detail, dan semuanya bisa difilter kayak `ls` (`summary ip judi`).
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """submitdongo: formats a jujurdongo verbose links-*.txt into the official hackathon 303 files.
 
-  ./submitdongo.py links-<stamp>.txt                 list the seeds (pick=seed rows) and what they claim
-  ./submitdongo.py links-<stamp>.txt <seed> [seed…]  write submissions/<seed>/claims.json + <seed>.pdf
+  ./submitdongo.py links-<stamp>.txt                 build every seed (pick=seed rows with live domains + claims)
+  ./submitdongo.py links-<stamp>.txt --list          only list the seeds and what they claim
+  ./submitdongo.py links-<stamp>.txt <seed> [seed…]  build just these seeds
 
 just a formatter: no network, no httpx, no decisions. claims, clusters and the seed pick come
 from jujurdongo's export. layout follows officials/contoh-submission.pdf (8 pages, bahasa).
@@ -403,14 +404,27 @@ def list_seeds(rows):
     print("  no shot = no EVID_BASIC: ./jujurdongo.py recheck <seed> --ss · then export again")
 
 
+def auto_seeds(rows):
+    """pick=seed rows worth submitting: cluster has live domains and the seed claims something."""
+    return [r["domain"] for r in sorted(rows, key=lambda r: -int(r["cluster_size"] or 0))
+            if r["pick"] == "seed" and int(r["cluster_live"] or 0) > 0 and claim_list(r)]
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         return print(__doc__)
     rows = load_links(argv[0])
-    if len(argv) == 1:
+    if argv[1:] == ["--list"]:
         return list_seeds(rows)
+    seeds = argv[1:]
+    if not seeds:
+        list_seeds(rows)
+        seeds = auto_seeds(rows)
+        if not seeds:
+            return
+        print(f"building {len(seeds)} seeds: {' '.join(seeds)}")
     cf = conf()
-    for seed in argv[1:]:
+    for seed in seeds:
         write(seed.lower().strip(), rows, cf)
 
 

@@ -38,7 +38,7 @@ files get a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit 
 
 after each verify, live rows get asn, nameservers, registrar + creation date and tracking ids (ga/gtm/fb pixel) filled in. all from free sources (team cymru, dns-over-https, rdap), no api keys. `enrich` redoes the blanks by hand, `show <domain>` shows them, and you can filter on them: `ls asn=tencent`.
 
-`cluster` groups live sites into operators: different domains sharing a tracking id or favicon. shared ip / nameservers only back it up, they never link alone (thats the hackathon rule). run it after enrich, `cluster c1` shows one. then `export alive` and `./submitdongo.py links-….txt` lists seeds, `./submitdongo.py links-….txt <seed>` writes `submissions/<seed>/claims.json` + the dossier pdf (bahasa, needs texlive).
+`cluster` groups live sites into operators: different domains sharing a tracking id or favicon. shared ip / nameservers only back it up, they never link alone (thats the hackathon rule). run it after enrich, `cluster c1` shows one. then `export alive` and `./submitdongo.py links-….txt` builds every seed (`--list` only lists them, or name seeds to build just those) into `submissions/<seed>/claims.json` + the dossier pdf (bahasa, needs texlive).
 
 `summary` gives a colored overview of the tracker. `summary kw`, `infra`, `country`, `ct`, `domain`, `ip` and `status` go deeper, and all take a filter like `ls` (`summary ip judi`).
 

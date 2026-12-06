@@ -68,3 +68,20 @@ def test_write_without_pdflatex(links, monkeypatch, capsys):
 
 def test_tex_escape():
     assert sd.tex("a_b & 50% ≛ →") == r"a\_b \& 50\% ? $\rightarrow$"
+
+
+def test_auto_seeds_builds_every_pick(links, monkeypatch, capsys):
+    assert sd.auto_seeds(links) == ["a.com"]
+    built = []
+    monkeypatch.setattr(sd, "load_links", lambda p: links)
+    monkeypatch.setattr(sd, "write", lambda s, rows, cf: built.append(s))
+    sd.main(["x.txt"])
+    assert built == ["a.com"] and "building 1 seeds" in capsys.readouterr().out
+    built.clear()
+    sd.main(["x.txt", "--list"])
+    assert built == []
+
+
+def test_auto_seeds_skips_dead_clusters(links):
+    dead = [dict(r, cluster_live="0") for r in links]
+    assert sd.auto_seeds(dead) == []
