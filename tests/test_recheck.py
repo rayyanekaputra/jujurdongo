@@ -166,3 +166,22 @@ def test_shoot_system_chrome(monkeypatch, found, want):
     monkeypatch.setattr(j, "run_hx", lambda cmd, t, cb: seen.append(cmd) or (0, ""))
     j.shoot("httpx", {"a.com": "a.com"})
     assert ("-system-chrome" in seen[0]) is want
+
+
+@pytest.mark.parametrize("sid, full, st, extra", [(5, True, "20", False), (15, False, "25", True)])
+def test_shoot_sid_fullpage(monkeypatch, sid, full, st, extra):
+    _rows()
+    j.S.update(sid=sid, fullpage=full)
+    seen = []
+    monkeypatch.setattr(j, "run_hx", lambda cmd, t, cb: seen.append(cmd) or (0, ""))
+    j.shoot("httpx", {"a.com": "a.com"})
+    cmd = seen[0]
+    assert cmd[cmd.index("-sid") + 1] == str(sid)
+    assert cmd[cmd.index("-st") + 1] == st                  # st stays above the idle wait
+    assert ("-no-screenshot-full-page" in cmd) is extra
+
+
+def test_sid_fullpage_in_toml():
+    import tomllib
+    t = tomllib.loads(j.DEFAULT_TOML)["httpx"]
+    assert t["sid"] == 5 and t["fullpage"] is True

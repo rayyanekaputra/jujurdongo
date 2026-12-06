@@ -45,6 +45,13 @@ st = 20
 # st = 10                                   # faster, more failed captures
 # st = 40                                   # slow / Cloudflare-heavy sites
 
+sid = 5
+# sid = 1                                   # httpx default, js-heavy pages come out half blank
+# sid = 10                                  # seconds to wait after load before the shot
+
+fullpage = true
+# fullpage = false                          # first screen only (lazy images below never load)
+
 mc = ""                                     # keep every status
 # mc = "200"                                # only live pages
 # mc = "200,301,302"                        # live + redirects (redirects are common for judol)

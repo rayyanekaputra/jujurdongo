@@ -30,7 +30,7 @@ COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserv
         "score", "match", "favicon"]
 
 # session settings; CLI flags and `set` both write here
-S = {"ss": False, "st": 20, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
+S = {"ss": False, "st": 20, "sid": 5, "fullpage": True, "mc": "", "ms": "", "proxy": "", "rl": 20, "timeout": 10,
      "httpx_args": "", "httpx": "", "submission": "up", "min_score": 3,
      "kw": [], "kw_weak": [], "kw_file": "", "log": "let's encrypt", "mon": "",
      "backfill": 4, "interval": 10, "verify_every": 60, "all": False, "from_tip": False, "verbose": True,
@@ -124,7 +124,7 @@ SRC = {k: "default" for k in S}          # where each setting came from
 TOML_KEYS = {("ct", "log"): "log", ("ct", "mon"): "mon", ("ct", "backfill"): "backfill",
              ("ct", "interval"): "interval", ("ct", "verify_every"): "verify_every",
              ("ct", "min_score"): "min_score", ("ct", "all"): "all",
-             ("httpx", "path"): "httpx", ("httpx", "ss"): "ss", ("httpx", "st"): "st",
+             ("httpx", "path"): "httpx", ("httpx", "ss"): "ss", ("httpx", "st"): "st", ("httpx", "sid"): "sid", ("httpx", "fullpage"): "fullpage",
              ("httpx", "mc"): "mc", ("httpx", "ms"): "ms", ("httpx", "proxy"): "proxy",
              ("httpx", "rl"): "rl", ("httpx", "timeout"): "timeout", ("httpx", "args"): "httpx_args", ("httpx", "verbose"): "verbose",
              ("scoring", "keywords"): "keywords", ("scoring", "regex"): "regex", ("scoring", "country"): "country",
@@ -182,6 +182,13 @@ ss = false
 st = 20
 # st = 10                                   # faster, more failed captures
 # st = 40                                   # slow / Cloudflare-heavy sites
+
+sid = 5
+# sid = 1                                   # httpx default, js-heavy pages come out half blank
+# sid = 10                                  # seconds to wait after load before the shot
+
+fullpage = true
+# fullpage = false                          # first screen only (lazy images below never load)
 
 mc = ""                                     # keep every status
 # mc = "200"                                # only live pages
@@ -1262,7 +1269,10 @@ def shoot(hx, targets, sp=None):
     for d, u in targets.items():
         back.setdefault(u, d)
     cmd = [hx, "-l", str(lst), "-j", "-silent", "-nc", "-ss", "-esb", "-srd", str(tmp / "out"), "-t", "5",
-           "-st", str(S["st"]), "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
+           "-st", str(max(S["st"], S["sid"] + 10)), "-sid", str(S["sid"]),
+           "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
+    if not S["fullpage"]:
+        cmd += ["-no-screenshot-full-page"]
     if system_chrome():
         cmd += ["-system-chrome"]          # else rod downloads its own chromium first (looks stuck at 0/N)
     if S["proxy"]:
@@ -1284,7 +1294,7 @@ def shoot(hx, targets, sp=None):
             sp.msg = f"screenshotting {len(seen)}/{len(targets)} · {d} {'✓' if ev else '✗'}"
         vlog(f"{'✓' if ev else '✗'} {d}: {why}")
     try:
-        run_hx(cmd, 60 + len(targets) * (S["st"] + S["timeout"] + 2), on_json)
+        run_hx(cmd, 60 + len(targets) * (max(S["st"], S["sid"] + 10) + S["timeout"] + 2), on_json)
     except subprocess.TimeoutExpired:
         err("httpx screenshot pass timed out")
     finally:
@@ -2859,7 +2869,7 @@ HELP_CMD = {
     "about": "about\n  version, stack, CT log in use, httpx path",
 }
 
-SETTABLE = {"ss": "bool", "st": "int", "mc": "str", "ms": "str", "proxy": "str", "rl": "int", "timeout": "int",
+SETTABLE = {"ss": "bool", "st": "int", "sid": "int", "fullpage": "bool", "mc": "str", "ms": "str", "proxy": "str", "rl": "int", "timeout": "int",
             "min-score": "int", "kw": "list", "kw-weak": "list", "submission": "str",
             "httpx-args": "str", "interval": "int", "all": "bool", "verbose": "bool", "enrich": "bool"}
 
