@@ -1244,6 +1244,14 @@ def rescue_shots(out_dir, back, seen, got):
                 vlog(f"✓ {d}: rescued after stop")
 
 
+def system_chrome():
+    """installed chrome/chromium for httpx -system-chrome, '' if none"""
+    for n in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        if shutil.which(n):
+            return shutil.which(n)
+    return ""
+
+
 def shoot(hx, targets, sp=None):
     """targets {domain: url} -> {domain: evidence path}; separate pass without -fr.
     -t 5: at the default 50 threads headless chrome yields ~0 pngs"""
@@ -1255,6 +1263,8 @@ def shoot(hx, targets, sp=None):
         back.setdefault(u, d)
     cmd = [hx, "-l", str(lst), "-j", "-silent", "-nc", "-ss", "-esb", "-srd", str(tmp / "out"), "-t", "5",
            "-st", str(S["st"]), "-timeout", str(S["timeout"]), "-rl", str(S["rl"])]
+    if system_chrome():
+        cmd += ["-system-chrome"]          # else rod downloads its own chromium first (looks stuck at 0/N)
     if S["proxy"]:
         cmd += ["-http-proxy", S["proxy"]]
     got, seen = {}, set()

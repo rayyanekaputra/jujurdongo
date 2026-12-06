@@ -156,3 +156,13 @@ def test_shell_mode_one_by_one_or(monkeypatch):
     assert "recheck (2 rows · ss)" in sh.prompt()
     sh.dispatch("go")
     assert got == {"d": ["slot.com", "togel.net"], "c": {"ss"}}
+
+
+@pytest.mark.parametrize("found, want", [("/usr/bin/google-chrome", True), (None, False)])
+def test_shoot_system_chrome(monkeypatch, found, want):
+    seen = []
+    _rows()
+    monkeypatch.setattr(j.shutil, "which", lambda n: found)
+    monkeypatch.setattr(j, "run_hx", lambda cmd, t, cb: seen.append(cmd) or (0, ""))
+    j.shoot("httpx", {"a.com": "a.com"})
+    assert ("-system-chrome" in seen[0]) is want
