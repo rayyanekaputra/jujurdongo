@@ -3479,7 +3479,7 @@ def cmd_cluster(args):
     for g in gs:
         live = len({registrable(r["domain"]) for r in g["rows"] if st_word(r["live status"]) == "up"})
         n = len(g["regs"])
-        out(f"  {c(g['id'].ljust(5), 'bold')} {c(f'{n:>7}', 'red' if n >= 10 else 'yellow' if n >= 3 else '')}"
+        out(f"  {c(g['id'].ljust(5), 'bold')} {c(f'{n:>7}', *(['red'] if n >= 10 else ['yellow'] if n >= 3 else []))}"
             f" {live:>5}  {linked_by(g).ljust(26)} {c(also_shares(g), 'dim')}")
     out(c(f"  {len(gs)} clusters · {sum(len(g['regs']) for g in gs)} registered domains"
           f" · cluster c1 = members · ids renumber by size each run", "dim"))

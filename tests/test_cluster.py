@@ -83,3 +83,11 @@ def test_non_judol_cluster_gets_no_seed(iso):
           row("b.net", live_status="up 200", tracking_ids="G-AAAAAAAAAA", title="News"))
     xv = j.export_extras(j.load())
     assert "KLASTER_SIG1" in xv["a.com"]["claims"] and not any(x.get("pick") for x in xv.values())
+
+
+def test_cluster_list_with_colors(iso, capsys, monkeypatch):
+    monkeypatch.setattr(j, "COLOR", True)   # small clusters used to pass '' as a color -> KeyError
+    track(row("a.com", live_status="up 200", tracking_ids="G-AAAAAAAAAA"),
+          row("b.net", live_status="up 200", tracking_ids="G-AAAAAAAAAA"))
+    j.cmd_cluster([])
+    assert "1 clusters" in j.ANSI_RE.sub("", capsys.readouterr().out)
