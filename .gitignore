@@ -9,3 +9,5 @@ links*.txt
 submission*.txt
 config/*.bak
 .pytest_cache/
+submissions/
+config/submit.toml
