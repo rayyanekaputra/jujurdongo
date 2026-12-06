@@ -26,7 +26,7 @@ WIB = timezone(timedelta(hours=7))
 BULAN = "Januari Februari Maret April Mei Juni Juli Agustus September Oktober November Desember".split()
 
 AI_USED = ["deepseek-v4.1-flash", "claude-opus-5-5"]
-DEEPSEEK_TODO = "[PUT WHAT DEEPSEEK DO HERE]"
+DEEPSEEK_TODO = "deepseek-v4.1-flash dipakai buat formatting."
 CLAUDE_LINE = "claude-opus-5-5 dipakai untuk membuat scraper bernama jujurdongo yang membaca CT log lewat sycamore."
 TOOLS_USED = ["jujurdongo", "httpx (projectdiscovery)", "static-ct logs (sycamore)", "team cymru whois",
               "cloudflare doh", "rdap"]

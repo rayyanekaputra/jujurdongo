@@ -56,8 +56,8 @@ writes per seed into `submissions/<seed>/`:
 it stops with `✗` if the seed isnt `judi` (that would cost -2) or if a section moved off its page
 (then `evidence_page` would lie).
 
-**5. hand edits**
-open `submissions/<seed>/<seed>.tex`, replace `[PUT WHAT DEEPSEEK DO HERE]` (page 1, integritas list),
+**5. hand edits (optional)**
+the integritas list on page 1 already says `deepseek-v4.1-flash dipakai buat formatting.`. to change any text, edit `submissions/<seed>/<seed>.tex`,
 then rebuild only the pdf:
 ```
 cd submissions/<seed> && pdflatex <seed>.tex
