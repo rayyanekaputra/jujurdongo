@@ -35,7 +35,7 @@ submit at `imphnen.dev/hackaton-anti-judol/submit`, both files every time.
   ],
   "cluster_claim": ["slot123-login.com", "slot123-rtp.net"],
   "tools_used": ["jujurdongo", "httpx", "static-ct logs", "team cymru", "rdap"],
-  "ai_used": ["deepseek-v4.1-flash"],
+  "ai_used": ["deepseek-v4.1-flash", "claude-opus-5-5"],
   "contact": "<team lead email>"
 }
 ```
@@ -43,7 +43,7 @@ submit at `imphnen.dev/hackaton-anti-judol/submit`, both files every time.
 - `found_at`: ISO 8601 with timezone, **max 24h before submit time**
 - `evidence_page`: the **physical** PDF page (first page = 1), not a chapter number
 - `ACT_*` items need `ref_id` (ticket number, exactly as given)
-- `ai_used` **must contain "deepseek"** or the whole submission is 0. ours is always `["deepseek-v4.1-flash"]` (user already did the deepseek part, 2026-12-06)
+- `ai_used` **must contain "deepseek"** or the whole submission is 0. ours is always `["deepseek-v4.1-flash", "claude-opus-5-5"]` (user already did the deepseek part, 2026-12-06)
 - `submission_id` / `team` show up in the example but arent required
 - unknown item codes score nothing. badly formatted items get skipped (shown under "Diabaikan" in the preview), not rejected
 
