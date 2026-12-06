@@ -59,3 +59,14 @@ def test_clear_asks_twice(iso, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda q: "y")
     j.cmd_clear([])
     assert not j.TRACKER.exists()
+
+
+import pytest as _pt
+
+
+@_pt.mark.parametrize("word", ["shots", "ss", "screenshots", "screenshot"])
+def test_clear_shots_aliases(word):
+    j.SHOTS.mkdir(parents=True)
+    (j.SHOTS / "a.com.png").write_bytes(b"x")
+    j.cmd_clear([word, "-y"])
+    assert not j.SHOTS.exists()

@@ -2728,8 +2728,11 @@ CLEAR = {"tracker": lambda: [TRACKER, *exported_files()], "cands": lambda: [CAND
          "state": lambda: [STATE], "shots": lambda: [SHOTS, *DATA.glob(".tmp-*")]}
 
 
+CLEAR_ALIAS = {"ss": "shots", "screenshots": "shots", "screenshot": "shots"}
+
+
 def cmd_clear(args):
-    what = [a for a in args if not a.startswith("-")] or ["all"]
+    what = [CLEAR_ALIAS.get(a, a) for a in args if not a.startswith("-")] or ["all"]
     bad = [w for w in what if w != "all" and w not in CLEAR]
     if bad:
         return err(f"clear: unknown '{bad[0]}'. one of: all, {', '.join(CLEAR)}")
@@ -2864,7 +2867,7 @@ HELP_CMD = {
     "set": "set <key> <value>   change for this session (config save to keep)\n  ss on|off         screenshots → data/screenshots/<domain>.png\n  st N              screenshot timeout, seconds\n  mc 200,302        only keep these status codes (mc off = clear)\n  ms \"slot|gacor\"   only keep bodies matching this\n  proxy <url>       route httpx through a proxy\n  rl N · timeout N  requests/sec · seconds per request\n  min-score N       CT hit threshold\n  kw a,b            extra strong keywords (kw-weak for weak)\n  verbose on|off    httpx command + per-domain detail\n  enrich on|off     enrich after every verify\n  submission up|all|unsubmitted · httpx-args \"...\"\n  set alone shows everything · value off clears a setting\n  example: set ss on · set mc 200 · set min-score 6",
     "config": "config [show | check | save | reset [toml|kw|re|country] [-y]]\n  no args in the shell = config mode: health, settings, rules, warnings in one place.\n  show    settings + where each came from (default/toml/flag/set)\n  check   re-run the config check\n  save    write current settings to config/config.toml (keeps comments)\n  reset   restore defaults, backup → config/*.bak\n  config/config.toml: defaults < toml < CLI flags < set.\n  example: config · config save · config reset kw",
     "kw": "kw [show | add <strong|weak|noise> w… | rm w… | re <kind> <pattern> | test <d…> | save | reset | rescore]\n  edits are in memory until kw save. a file in config/ replaces the defaults.\n  old candidates keep their scores; use kw test to try patterns.\n  kw rescore fills score + match for tracker rows that have none (others are left as is).\n  show                    keywords + regex\n  add strong a,b          add words (weak | noise too)\n  rm a b                  remove words / patterns\n  re weak <regex>         add a regex (strong | weak | noise | title)\n  test <domain…>          score + which patterns hit\n  save · reset            write / restore config/keywords/base.txt + regex/base.txt\n  example: kw test slot88.com · kw add strong gacor · kw save",
-    "clear": "clear [all|tracker|cands|state|shots] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + every exported links-*/submission-* file · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
+    "clear": "clear [all|tracker|cands|state|shots|ss] [-y]\n  deletes local data, no undo. config/ and history are kept.\n  tracker = tracker.csv + every exported links-*/submission-* file · cands = candidates.csv\n  state = CT position · shots = data/screenshots + leftover .tmp dirs",
     "deps": "deps\n  re-run the dependency check (python, venv, cryptography, go, httpx)",
     "about": "about\n  version, stack, CT log in use, httpx path",
 }
@@ -3287,7 +3290,7 @@ class Shell:
         elif words[0] == "set" and (len(words) == 1 or (len(words) == 2 and not line.endswith(" "))):
             opts = list(SETTABLE)
         elif words[0] == "clear":
-            opts = ["all", *CLEAR, "-y"]
+            opts = ["all", *CLEAR, *CLEAR_ALIAS, "-y"]
         elif words[0] == "summary":
             opts = (list(SUMMARIES) + ["all"] if len(words) < 2 or (len(words) == 2 and not line.endswith(" "))
                     else []) + list(KEYWORDS[1:])
@@ -3782,7 +3785,7 @@ COMMANDS = {
     "enrich": (cmd_enrich, "fill asn + ns + registrar for answered rows [filter] (enrich all = redo filled)"),
     "export": (cmd_export, "write links.md / links.txt / submission.txt [only up | cat=judi AND mc=200]"),
     "md": (cmd_export, "alias of export"),
-    "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots] [-y]"),
+    "clear": (cmd_clear, "delete local data [all|tracker|cands|state|shots (= ss, screenshots)] [-y]"),
     "deps": (cmd_deps, "dependency check"),
     "config": (cmd_config, "config/config.toml [show|check|save|reset]"),
     "kw": (cmd_kw, "keywords + regex [show|add|rm|re|test|save|reset|rescore]"),

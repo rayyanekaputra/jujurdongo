@@ -35,7 +35,7 @@ semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptograp
 ./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re|country] [-y]
 ./jujurdongo.py kw [...]             show | add | rm | re | test | save | reset
 ./jujurdongo.py deps | about
-./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   hapus data lokal (config/ aman)
+./jujurdongo.py clear [all|tracker|cands|state|shots|ss] [-y]   hapus data lokal (config/ aman)
 ```
 
 di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `ct status` buat jalanin ct di background, dan `set <key> <value>` buat setting sesi. tab completion jalan.

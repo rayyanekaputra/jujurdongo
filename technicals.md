@@ -35,7 +35,7 @@ its all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptograp
 ./jujurdongo.py config [...]         show | check | save | reset [toml|kw|re|country] [-y]
 ./jujurdongo.py kw [...]             show | add | rm | re | test | save | reset
 ./jujurdongo.py deps | about
-./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   delete local data (config/ kept)
+./jujurdongo.py clear [all|tracker|cands|state|shots|ss] [-y]   delete local data (config/ kept)
 ```
 
 in the shell you can also paste domains straight in, use `ct start` / `ct stop` / `ct status` to run ct in the background, and use `set <key> <value>` for session settings. tab completion works.

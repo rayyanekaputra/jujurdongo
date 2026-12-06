@@ -83,7 +83,7 @@ source .venv/bin/activate.fish        # user's login shell is fish
 ./jujurdongo.py cluster [c1]                         # group operators, write cluster id · c1 = members
 ./jujurdongo.py summary [kind] [q]                  # overview; kinds: status kw infra country ct domain ip
 ./jujurdongo.py mark/unmark <d…> | export [filter] (md = alias; no args in the shell = export mode) | deps | about
-./jujurdongo.py clear [all|tracker|cands|state|shots] [-y]   # deletes local data, keeps config/ + history
+./jujurdongo.py clear [all|tracker|cands|state|shots|ss] [-y]   # deletes local data, keeps config/ + history
 ./jujurdongo.py config [show|check|save|reset [toml|kw|re|country] [-y]]   # no args in the shell = config mode
 ./jujurdongo.py kw [show|add <strong|weak|noise> w…|rm w…|re <kind> <pat>|test <d…>|save|reset|rescore]
 ```
