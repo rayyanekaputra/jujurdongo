@@ -3,11 +3,14 @@
 Context for any agent/session picking this repo up.
 
 ## What this is
-Tooling for the **anti-judol hackathon (IMPHNEN)**: 1 point per valid, non-duplicate report of an
-online gambling (judol) / fraud site. **jujurdongo** ("jujur dongo" = bahasa for "don't lie, idiot")
+Tooling for the **anti-judol hackathon (IMPHNEN, hackathon 303)**: finding and documenting online
+gambling (judol) / fraud sites. **jujurdongo** ("jujur dongo" = bahasa for "don't lie, idiot")
 finds candidate domains in Certificate Transparency logs, verifies them with httpx, and keeps a tracker.
 
 Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) → enrich (cymru/DoH/RDAP) → tracker → links.md / links.txt / submission.txt` (country is derived from the title at display time)
+
+## Submitting
+**`submission.md` is THE correct submission method** (one seed domain + `claims.json` + dossier PDF, item codes, scoring, cluster cap). Read it before touching anything export/submission related. It overrides older notes here (the "1 point per report" idea, `submission-<stamp>.txt` as the thing to submit). Its sources are the official docs in `officials/`.
 
 ## Hard rules (hackathon)
 - Never register, deposit, log in, or download APKs on target sites.
@@ -41,7 +44,9 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/.history` | interactive readline history |
 | `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Header (`export_header()`): banner art, right column = description, then date · time WITA · day, filter, "curated by rayyanekaputra". Never edit by hand |
 | `links-<stamp>.txt` | the same table as plain text, space-aligned |
-| `submission-<stamp>.txt` | what gets submitted to IMPHNEN: hostnames only (domains + subdomains, no paths/queries), one per line |
+| `submission.md` | **THE correct submission method** (summary of the official docs + what we can and cant claim). keep it updated if organizers change the rules |
+| `officials/` | official organizer docs (handbook, playbook, example claims.json + dossier pdf). source for `submission.md`, handbook wins on conflicts |
+| `submission-<stamp>.txt` | candidate list, **not** the official submission (see `submission.md`): hostnames only (domains + subdomains, no paths/queries), one per line |
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
 | `pytest.ini` | `testpaths = tests`, `pythonpath = .` |
 | `requirements.txt` / `requirements-dev.txt` | `cryptography` / + `pytest` |
