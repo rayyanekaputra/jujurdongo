@@ -2751,16 +2751,18 @@ def cmd_about(args):
 
 
 # --- interactive -------------------------------------------------------
-GUIDE = [("<domain> [...]", "paste domains to add + verify (urls ok)"),
-         ("ct start / stop", "watch CT logs in the background"),
+GUIDE = [("ct start / stop", "watch CT logs in the background"),
          ("pending", "CT candidates waiting for verify"),
+         ("<domain> [...]", "paste domains to add + verify (urls ok)"),
          ("verify", "run httpx on pending"),
+         ("recheck [+ss +asn]", "redo checks on tracked rows · just recheck = recheck mode"),
+         ("enrich [filter]", "fill asn · nameserver · registrar (no target contact)"),
          ("cluster [c1]", "group operators by shared tracker id / favicon (after enrich)"),
-         ("ls [up|down|new|score>=6]", "list tracked domains"),
+         ("ls [up|score>=6]", "list tracked domains (same filter as export)"),
          ("show <domain>", "all fields for one domain"),
          ("summary [kind]", "colored overview · status kw infra country ct domain ip"),
-         ("mark <domain>", "flag as submitted"),
          ("export", "export mode: filter step by step, go = write files (submission for IMPHNEN)"),
+         ("mark <domain>", "flag as submitted"),
          ("set ss on", "httpx options: ss, mc, ms, proxy, min-score, kw"),
          ("config save/reset", "persist settings to config/config.toml"),
          ("help · about · q", "")]
@@ -2918,7 +2920,7 @@ class Shell:
     def guide(self):
         print("  " + c("quick guide", "bold"))
         for a, b in GUIDE:
-            print(f"    {c(a.ljust(18), 'yellow')} {c(b, 'dim')}")
+            print(f"    {c(a.ljust(20), 'yellow')} {c(b, 'dim')}")
         print()
 
     # commands
