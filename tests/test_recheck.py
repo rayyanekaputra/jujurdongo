@@ -114,7 +114,7 @@ def _fake_shot(tmp_path, monkeypatch, stop_after):
         out = j.Path(cmd[cmd.index("-srd") + 1])
         urls = j.Path(cmd[cmd.index("-l") + 1]).read_text().split()
         for i, u in enumerate(urls):
-            png = out / "screenshot" / u / "x.png"
+            png = out / "screenshot" / j.urllib.parse.urlsplit(u if "//" in u else "//" + u).hostname / "x.png"
             png.parent.mkdir(parents=True)
             png.write_bytes(b"\x89PNG\r\n\x1a\n...")
             if i == stop_after:
@@ -130,3 +130,13 @@ def test_shot_saved_right_away(tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         j.shoot("httpx", {"slot.com": "slot.com", "togel.net": "togel2.net"})
     assert j.load()["slot.com"]["evidence link"] == "data/screenshots/slot.com.png"
+
+
+def test_unreported_shot_rescued_on_stop(tmp_path, monkeypatch):
+    _rows()
+    _fake_shot(tmp_path, monkeypatch, stop_after=1)     # togel2.net png written, never reported
+    with pytest.raises(KeyboardInterrupt):
+        j.shoot("httpx", {"slot.com": "slot.com", "togel.net": "https://togel2.net/x"})
+    rows = j.load()
+    assert rows["togel.net"]["evidence link"] == "data/screenshots/togel.net.png"
+    assert (j.SHOTS / "togel.net.png").is_file()

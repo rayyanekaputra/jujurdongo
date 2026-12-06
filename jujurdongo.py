@@ -1227,6 +1227,23 @@ def save_shot(dom, ev):
             save(rows)
 
 
+def rescue_shots(out_dir, back, seen, got):
+    """after a stop/timeout: keep valid pngs httpx wrote but never reported (dir name = host)"""
+    hosts = {}
+    for u, d in back.items():
+        h = urllib.parse.urlsplit(u if "//" in u else "//" + u).hostname
+        if h and d not in seen:
+            hosts.setdefault(h, d)
+    for png in sorted(out_dir.glob("screenshot/*/*.png")):
+        d = hosts.get(png.parent.name)
+        if d and d not in got:
+            ev = place_shot(d, png)
+            if ev:
+                got[d] = ev
+                save_shot(d, ev)
+                vlog(f"✓ {d}: rescued after stop")
+
+
 def shoot(hx, targets, sp=None):
     """targets {domain: url} -> {domain: evidence path}; separate pass without -fr.
     -t 5: at the default 50 threads headless chrome yields ~0 pngs"""
@@ -1261,6 +1278,7 @@ def shoot(hx, targets, sp=None):
     except subprocess.TimeoutExpired:
         err("httpx screenshot pass timed out")
     finally:
+        rescue_shots(tmp / "out", back, seen, got)
         shutil.rmtree(tmp, ignore_errors=True)
     for d in targets:
         if d not in seen:
