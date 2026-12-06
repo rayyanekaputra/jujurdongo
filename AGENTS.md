@@ -15,8 +15,11 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 ## Current status (2026-12-06, evening WITA)
 - **Deadline is tonight (6 dec)**, per the user. Solo, team name `rayyan.`. Goal: ~4 strong cluster seeds submitted.
 - Built today: `cluster`, export extras (`claims`, `pick seed`…), `submitdongo.py` + `submitdongo.md`. texlive is installed, a real 8-page pdf was built and checked by eye.
+- Built later today: recheck checks + recheck mode (`+status +ss +asn +ns +reg`, overwrites), screenshots saved per shot + rescued on Ctrl+C, `-system-chrome` (fixed a pass stuck at 0/N while rod downloaded chromium), `sid` 5s wait + `fullpage` setting (blank spots on js-built pages), `clear ss|screenshots` aliases, quick guide in workflow order. Real screenshots confirmed working after `-system-chrome`; `sid` not yet seen on a real run.
+- Screenshotting all `up` rows (~8.5k) takes hours: screenshot only the seeds.
 - Next for the user (see `submitdongo.md`): `config/submit.toml` contact → `recheck <seed> or <seed>… -status +ss` (screenshots) → `cluster` → `export alive` → `./submitdongo.py links-<newest>.txt <seeds…>` → replace `[PUT WHAT DEEPSEEK DO HERE]` in the `.tex`, `pdflatex` again → upload.
-- Seed candidates on the real tracker: `gmi88.net` (c2, 72 regs), `4dslotv.fit`, `birutotoy.com`, `slottuin72.nl` (check its title, maybe not ID). c1 (99 Turkish casinomaxi redirects) is never a seed.
+- Seed candidates on the real tracker (cluster ids as of the last `cluster`, they renumber): `gmi88.net` (c2, 72 regs / 65 live), `4dslotv.fit` (c3, 13/11, 7 trackers), `birutotoy.com` (c5, 10/10). **`slottuin72.nl` is out** (Dutch house listing, landed in c4: check c4's other members before using it). Other strong live clusters: c4, c7, c9. Clusters with 0 live (c1, c10, c13…) are never seeds; c1 = 99 Turkish casinomaxi redirects. 4th seed: `export alive` → `./submitdongo.py links-<newest>.txt` lists `pick=seed` per cluster. None of the seeds had a screenshot yet at last check.
+- Exact `cluster=` filter alias offered, not built (`cluster_id=c2` is contains, also hits c20…).
 - Gotcha the user hit: in `recheck`/`ls`, words are a **filter**. `recheck ss` rechecks rows matching "ss", it does **not** screenshot. Screenshots = `recheck <q> +ss`, recheck mode, `set ss on` or `--ss`.
 - The user's `resume.cfg` change is theirs: never commit it (use `git add <files>`, not `commit -a`).
 
