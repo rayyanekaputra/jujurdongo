@@ -2748,10 +2748,10 @@ HELP_SECTIONS = [
               ("<domain> …", "add domains yourself (urls ok, commas ok)")],
      ["ct start", "situs-gacor.com m.situs.com"]),
     ("check", [("verify", "httpx on everything pending"),
-               ("recheck <filter>", "re-run httpx on tracked rows"),
+               ("recheck <filter> [+ss +asn …]", "redo checks on tracked rows (just recheck = recheck mode)"),
                ("enrich <filter>", "fill asn · nameserver · registrar"),
                ("cluster [c1]", "group operators by shared tracker id / favicon")],
-     ["verify", "recheck down", "enrich up", "cluster"]),
+     ["verify", "recheck up +ss", "enrich up", "cluster"]),
     ("look", [("ls <filter>", "list rows"),
               ("show <domain>", "every field for one domain"),
               ("summary [kind] <filter>", "colored overview · kinds: status kw infra country ct domain ip")],
@@ -3237,7 +3237,8 @@ class Shell:
             opts = (list(SUMMARIES) + ["all"] if len(words) < 2 or (len(words) == 2 and not line.endswith(" "))
                     else []) + list(KEYWORDS[1:])
         elif words[0] in ("ls", "recheck", "enrich"):
-            opts = list(KEYWORDS[1:])
+            opts = list(KEYWORDS[1:]) + ([f"{p}{k}" for k in [*CHECKS, "all"] for p in "+-"]
+                                         if words[0] == "recheck" else [])
         elif words[0] in ("export", "md"):
             opts = export_completions(words if line.endswith(" ") else words[:-1], text)
         elif words[0] in ("show", "mark", "unmark"):
@@ -3722,7 +3723,7 @@ COMMANDS = {
     "summary": (cmd_summary, "colored overview [kind] [filter] · kinds: status kw infra country ct domain ip"),
     "mark": (lambda a: cmd_mark(a, True), "flag as submitted"),
     "unmark": (lambda a: cmd_mark(a, False), "undo mark"),
-    "recheck": (cmd_recheck, "re-verify tracked domains [down|up|all|...]"),
+    "recheck": (cmd_recheck, "redo checks on tracked rows, overwrites [filter] [+status +ss +asn +ns +reg +all -name]"),
     "enrich": (cmd_enrich, "fill asn + ns + registrar for answered rows [filter] (enrich all = redo filled)"),
     "export": (cmd_export, "write links.md / links.txt / submission.txt [only up | cat=judi AND mc=200]"),
     "md": (cmd_export, "alias of export"),
