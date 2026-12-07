@@ -11,3 +11,4 @@ config/*.bak
 .pytest_cache/
 submissions/
 config/submit.toml
+resume.cfg
