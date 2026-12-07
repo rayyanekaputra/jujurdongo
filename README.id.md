@@ -60,3 +60,7 @@ enrich ngirim ip target ke team cymru, domain target ke provider dns-over-https 
 ## hackathon
 
 dibikin buat hackathon 303 (imphnen, anti-judol, des 2026), solo sebagai tim `rayyan.`, dapet peringkat #136. semua yang cuma dibutuhin hackathon itu ada di `hackathon/`: `submitdongo.py` ngubah export jadi `claims.json` + pdf dossier resmi, `submission.md` ringkasan aturannya, `officials/` dokumen dari panitia. toolnya sendiri nggak butuh semua itu. `poc/` isinya script sebelum hackathon.
+
+## lisensi
+
+mit, lihat [LICENSE](LICENSE). file di `hackathon/officials/` itu dokumen panitia, nggak termasuk.

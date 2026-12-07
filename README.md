@@ -62,3 +62,7 @@ enrich sends target ips to team cymru and target domains to your dns-over-https 
 ## hackathon
 
 built for hackathon 303 (imphnen, anti-judol, dec 2026), solo as team `rayyan.`, placed #136. everything only that hackathon needed lives in `hackathon/`: `submitdongo.py` turns an export into the official `claims.json` + dossier pdf, `submission.md` sums up the rules, `officials/` has the organizer docs. the tool itself doesnt need any of it. `poc/` has the scripts from before the hackathon.
+
+## license
+
+mit, see [LICENSE](LICENSE). the files in `hackathon/officials/` are the organizers docs, not covered by it.
