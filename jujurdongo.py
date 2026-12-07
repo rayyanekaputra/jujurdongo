@@ -2243,7 +2243,7 @@ class CT:
 
     def setup(self):
         if not HAVE_CRYPTO:
-            raise RuntimeError("cryptography not installed (pip install cryptography)")
+            raise RuntimeError("cryptography not installed (uv sync)")
         mon = S["mon"] or pick_log(S["log"])["monitoring_url"]
         self.mon = mon if mon.endswith("/") else mon + "/"
         self.size = tree_size(self.mon)
@@ -2657,20 +2657,19 @@ def deps_check():
     """-> [(level, name, detail, hint)]  level: ok | warn | fail | opt"""
     res = []
     v = sys.version_info
-    res.append(("ok" if v >= (3, 10) else "fail", "python", sys.version.split()[0],
-                "" if v >= (3, 10) else "needs python >= 3.10"))
-    act = "activate.fish" if os.environ.get("SHELL", "").endswith("fish") else "activate"
+    res.append(("ok" if v >= (3, 11) else "fail", "python", sys.version.split()[0],
+                "" if v >= (3, 11) else "needs python >= 3.11 (tomllib)"))
     if sys.prefix != sys.base_prefix:
         res.append(("ok", "venv", f"{Path(sys.prefix).name} (active)", ""))
     elif (ROOT / ".venv").exists():
-        res.append(("warn", "venv", ".venv found, not active", f"source .venv/bin/{act}"))
+        res.append(("warn", "venv", ".venv found, not active", "uv run jujurdongo.py"))
     else:
-        res.append(("warn", "venv", "none (system python)", "python3 -m venv .venv"))
+        res.append(("warn", "venv", "none (system python)", "uv sync"))
     if HAVE_CRYPTO:
         import cryptography
         res.append(("ok", "cryptography", cryptography.__version__, ""))
     else:
-        res.append(("fail", "cryptography", "missing → ct disabled", "pip install cryptography"))
+        res.append(("fail", "cryptography", "missing → ct disabled", "uv sync"))
     gv = _run(["go", "version"]) if shutil.which("go") else ""
     m = re.search(r"go(\d[\w.]*)", gv)
     res.append(("ok", "go", "go" + m.group(1), "") if m else
@@ -2684,7 +2683,7 @@ def deps_check():
         import pytest
         res.append(("ok", "pytest", f"{pytest.__version__} (dev)", ""))
     except ImportError:
-        res.append(("opt", "pytest", "optional (dev): tests only", "uv pip install -r requirements-dev.txt"))
+        res.append(("opt", "pytest", "optional (dev): tests only", "uv sync (dev group is on by default)"))
     return res
 
 
@@ -2953,7 +2952,7 @@ class Shell:
             if self.ct_running():
                 return out(c("  ct already running", "dim"))
             if not HAVE_CRYPTO:
-                return err("cryptography missing — pip install cryptography")
+                return err("cryptography missing — uv sync")
             self.ct = CT()
             self.ct_thread = threading.Thread(target=self.ct.run, kwargs={"quiet": True}, daemon=True)
             self.ct_thread.start()

@@ -15,7 +15,7 @@ ct logs → keyword scoring → httpx → enrich → cluster → tracker → lin
 needs python 3.11+ and [projectdiscovery httpx](https://github.com/projectdiscovery/httpx).
 
 ```
-uv venv && uv pip install -r requirements.txt
+uv sync
 go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ```
 

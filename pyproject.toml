@@ -1,0 +1,18 @@
+[project]
+name = "jujurdongo"
+version = "0.1"
+description = "finds judol (online gambling) domains in certificate transparency logs, verifies them with httpx, keeps a tracker"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["cryptography"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "hackathon"]
+addopts = "-q"

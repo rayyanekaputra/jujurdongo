@@ -640,8 +640,8 @@ pdf-nya ngikutin layout contoh resmi, 8 halaman, bahasa indonesia, dibikin pakai
 ## tes
 
 ```
-uv pip install --python .venv/bin/python -r requirements-dev.txt
-.venv/bin/python -m pytest
+uv sync
+uv run pytest
 ```
 
 sekitar 0,5 detik, nggak butuh network, httpx, atau chrome (cymru/doh/rdap juga dipalsuin). tiap tes jalan di folder temp sendiri, httpx-nya palsu, dan tile ct dibikin dari sertifikat self-signed di dalam tes.

@@ -60,8 +60,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `hackathon/submitdongo.md` | user guide for submitdongo (steps, page layout, claims, troubleshooting). update it when submitdongo changes |
 | `submission-<stamp>.txt` | candidate list, **not** the official submission (see `hackathon/submission.md`): hostnames only (domains + subdomains, no paths/queries), one per line |
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
-| `pytest.ini` | `testpaths = tests`, `pythonpath = .` |
-| `requirements.txt` / `requirements-dev.txt` | `cryptography` / + `pytest` |
+| `pyproject.toml` / `uv.lock` | uv project, no build (`package = false`): deps `cryptography`, dev group `pytest`, pytest settings (`testpaths = tests`, `pythonpath = . hackathon`). `requires-python >= 3.11` (tomllib) |
 | `README.md` / `README.id.md` | very brief user docs, english (main) / bahasa. all lowercase, casual, no emojis |
 | `docs/demo.tape` → `docs/demo.gif` | readme header gif. rebuild with `vhs docs/demo.tape` from the repo root (runs on a temp copy, no network). keep it ≤30s |
 | `technicals.md` / `technicals.id.md` | technical details, english / bahasa (casual, same style as the readmes). update both when the design changes. `## ct details` has the full ct breakdown (sycamore/shards, checkpoint, tile paths, binary parsing, curl examples); update it if the CT code changes |
@@ -74,10 +73,9 @@ cert date, tracking ids, live status, evidence link, archive link, found at (WIB
 `asn`, `nameserver`, `registrar` are filled by enrich, `tracking ids` by the httpx pass (see Enrich below). `favicon` = httpx `-favicon` mmh3 hash (verify pass). `cluster id` is written by `cluster`. `archive link` is still empty. `score` + `match` are set in `new_row()` via `score_parts()` / `match_text()` (`strong: slot, gacor · weak: 88`, regex hits show the matched text) from the patterns current at row creation; they're never rescored automatically. Old trackers load with them blank; `kw rescore` fills only blank rows.
 
 ## Running
-Use the project venv. System python has no `cryptography`. The venv was made by `uv` and has **no pip**:
-install with `uv pip install --python .venv/bin/python -r requirements-dev.txt`.
+uv project: `uv sync` installs deps + the dev group into `.venv`. System python has no `cryptography`. Run with `uv run jujurdongo.py …` (or `.venv/bin/python`).
 ```
-source .venv/bin/activate.fish        # user's login shell is fish
+uv sync                               # deps + pytest into .venv
 ./jujurdongo.py                       # interactive (banner, deps box, quick guide, yellow prompt)
 ./jujurdongo.py run                   # CT + verify every 60s
 ./jujurdongo.py ct | verify | pending | add <d…> | recheck [q] | enrich [all] [q] | ls [q] | show <d>   # q = export query, e.g. ls up and score>3 and country=id (country=none = no country)
@@ -139,12 +137,12 @@ Flags: httpx `--ss --st --mc --ms --proxy --rl --timeout --httpx-args --httpx PA
   - Colors turn off when output isn't a terminal, with `NO_COLOR`, or with `--no-color`.
 
 ## Testing
-- Run `.venv/bin/python -m pytest` (about 0.5s). **Run it before every commit**, and add or adjust a test with each change or fix. You shouldn't need to launch the app to check your work.
+- Run `uv run pytest` (about 1s). **Run it before every commit**, and add or adjust a test with each change or fix. You shouldn't need to launch the app to check your work.
 - Isolation: the autouse `iso` fixture in `tests/conftest.py` points `ROOT`, `DATA`, `TRACKER`, `CANDS`, `STATE`, `SHOTS`, `LINKS_*`, `SUBMISSION`, `CONF`, `CONF_TOML` at `tmp_path` and resets `S`/`SRC`/`KW`/`RX`/caches. A new module-level path global must be added to `PATHS` there, or tests will write into the real repo.
 - No network: conftest replaces `cymru_raw` and `net_json` with a function that fails the test, and sets `S["enrich"] = False` so verify tests don't enrich. `test_enrich.py` installs fakes (Cymru text, DoH/IANA/RDAP JSON incl. a 404). New enrich network calls must go through those two functions or get a conftest stub.
 - No httpx, no Chrome: httpx is faked by monkeypatching `subprocess.Popen` (`hx` fixture in `test_verify.py`, which also asserts `stdin=DEVNULL`). CT tiles are built in-test from self-signed certs (`test_ct.py`). The `no_httpx` fixture stubs the urllib fallback.
 - Helpers: `conftest.row(domain, live_status=..., found_at_wib=...)` builds a tracker row (underscores → spaces; it asserts the column exists).
-- Found a real bug while writing a test? Don't fix it in the same pass: mark the test `@pytest.mark.xfail(reason="BUG: ...", strict=True)` and report it. Open ones: `test_shell.py::test_python_minimum_matches_tomllib`, `test_summary.py::test_overview` (date drift).
+- Found a real bug while writing a test? Don't fix it in the same pass: mark the test `@pytest.mark.xfail(reason="BUG: ...", strict=True)` and report it. Open one: `test_summary.py::test_overview` (date drift).
 - Known false positives are pinned as current behaviour in `test_scoring.py` (`hototools.jp`, `slot-manager.com`). If noise tuning fixes them, update those cases.
 - Still manual (rare): real httpx/Chrome screenshots, live CT logs, readline redraw. Use a scratchpad copy and `script -qec "... jujurdongo.py" /dev/null` for interactive mode.
 

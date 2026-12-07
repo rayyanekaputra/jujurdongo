@@ -82,7 +82,6 @@ def test_deps_box_lists_pytest():
     assert any(n == "pytest" for _, n, *_ in j.deps_check())
 
 
-@pytest.mark.xfail(reason="BUG: deps check accepts python 3.10, but config uses tomllib (3.11+)", strict=True)
 def test_python_minimum_matches_tomllib(monkeypatch):
     monkeypatch.setattr(sys, "version_info", (3, 10, 0))
     py = next(r for r in j.deps_check() if r[1] == "python")

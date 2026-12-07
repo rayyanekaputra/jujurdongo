@@ -696,8 +696,8 @@ the pdf is the official example layout, 8 pages, in bahasa, built with pdflatex 
 ## tests
 
 ```
-uv pip install --python .venv/bin/python -r requirements-dev.txt
-.venv/bin/python -m pytest
+uv sync
+uv run pytest
 ```
 
 it takes about 0.5s, with no network, httpx or chrome needed (cymru/doh/rdap are faked too). every test runs in its own temp folder, httpx is faked, and ct tiles are built from self-signed certs inside the test.

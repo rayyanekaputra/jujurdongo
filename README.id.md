@@ -13,7 +13,7 @@ ct log → skor keyword → httpx → enrich → cluster → tracker → links.m
 butuh python 3.11+ dan [httpx dari projectdiscovery](https://github.com/projectdiscovery/httpx).
 
 ```
-uv venv && uv pip install -r requirements.txt
+uv sync
 go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ```
 
