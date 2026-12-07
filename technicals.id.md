@@ -55,7 +55,7 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
 | `links.md` / `links.txt` | digenerate, jangan diedit. md = tabel enak dibaca, txt = satu blok per domain isi semua field (baris `key  value`, `-` = kosong) |
 | `submission.txt` | hostname doang, satu per baris |
-| `submitdongo.py` | ngeformat `links-*.txt` jadi `claims.json` + pdf dossier, lihat [submitdongo](#submitdongo) |
+| `hackathon/submitdongo.py` | ngeformat `links-*.txt` jadi `claims.json` + pdf dossier, lihat [submitdongo](#submitdongo) |
 | `submissions/` | hasil submitdongo (di-gitignore) |
 | `config/submit.toml` | tim + kontak buat submitdongo (di-gitignore) |
 
@@ -600,7 +600,7 @@ privasi: ip target dikirim ke team cymru, domain target ke provider doh dan serv
 
 ## detail cluster
 
-`cluster` ngelompokin baris yang hidup jadi operator, sesuai cara hackathon ngitung poin (lihat `submission.md`):
+`cluster` ngelompokin baris yang hidup jadi operator, sesuai cara hackathon ngitung poin (lihat `hackathon/submission.md`):
 
 - unitnya **domain terdaftar** (`registrable()`): `a.situs.com` sama `b.situs.com` itu satu. suffix hosting kayak `pages.dev`, `github.io`, `workers.dev` dianggap public suffix, jadi tiap `x.pages.dev` itu situs sendiri
 - dua domain nyambung kalo punya **sinyal kuat** yang sama: tracking id (`G-…`, `GTM-…`, `UA-` bagian akunnya, `fb:`, `ym:`) atau hash favicon (httpx `-favicon`, mmh3). sambungannya berantai (union-find): a sama b punya ga id yang sama, b sama c favicon-nya sama → satu cluster. id template kayak `G-XXXXXXXXXX` dilewatin
@@ -613,17 +613,18 @@ privasi: ip target dikirim ke team cymru, domain target ke provider doh dan serv
   c1         72    65  tracker ×4                 ip 151.246.1.105 ×11 · ns pair ×11
 ```
 
-`cluster c1` nampilin nilai yang sama dan baris anggotanya. export terus nambahin `registrable`, `claims` (item code yang jujur bisa diklaim), info cluster, sama `pick seed` (per cluster baris judi yang klaimnya paling banyak) ke `links-*.txt`, yang dibaca `submitdongo.py`.
+`cluster c1` nampilin nilai yang sama dan baris anggotanya. export terus nambahin `registrable`, `claims` (item code yang jujur bisa diklaim), info cluster, sama `pick seed` (per cluster baris judi yang klaimnya paling banyak) ke `links-*.txt`, yang dibaca `hackathon/submitdongo.py`.
 
 baris yang di-verify sebelum ada favicon belum punya: `recheck` buat ngisi. jangan jalanin `cluster` pas proses lain (enrich yang lagi jalan) lagi nyimpen tracker.
 
 ## submitdongo
 
-`submitdongo.py` cuma ngeformat: nggak ada network, nggak ada keputusan.
+`hackathon/submitdongo.py` cuma ngeformat: nggak ada network, nggak ada keputusan.
 
 ```
-./submitdongo.py links-<stamp>.txt                 daftar seed dan klaimnya
-./submitdongo.py links-<stamp>.txt <seed> [seed…]  nulis submissions/<seed>/claims.json + .pdf
+./hackathon/submitdongo.py links-<stamp>.txt                 bikin semua seed
+./hackathon/submitdongo.py links-<stamp>.txt --list          cuma nampilin seed dan klaimnya
+./hackathon/submitdongo.py links-<stamp>.txt <seed> [seed…]  nulis submissions/<seed>/claims.json + .pdf
 ```
 
 pdf-nya ngikutin layout contoh resmi, 8 halaman, bahasa indonesia, dibikin pakai pdflatex (texlive). halamannya tetap jadi `evidence_page` udah pasti (evid → 3, klaster → 4, ads → 6), dan dia nolak pdf kalo ada section yang geser. tim + kontak dari `config/submit.toml` (di-gitignore).

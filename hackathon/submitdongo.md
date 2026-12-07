@@ -2,7 +2,7 @@
 
 how to go from your tracker to the files you upload to imphnen (`claims.json` + dossier pdf).
 submitdongo only formats. all the deciding (clusters, claims, which seed) happens in jujurdongo.
-see `submission.md` for the official rules.
+see `hackathon/submission.md` for the official rules.
 
 ## once
 
@@ -28,7 +28,7 @@ dont run these while an enrich (or any other jujurdongo process) is still saving
 **2. export and list the seeds**
 ```
 ./jujurdongo.py export alive
-./submitdongo.py links-<newest>.txt --list
+./hackathon/submitdongo.py links-<newest>.txt --list
 ```
 you get one seed per cluster (the judi row with the most claims), with points and whether it has a screenshot:
 ```
@@ -45,9 +45,9 @@ this also fills favicons, so run step 1 and 2 again after it (cluster ids can ch
 
 **4. build**
 ```
-./submitdongo.py links-<newest>.txt
+./hackathon/submitdongo.py links-<newest>.txt
 ```
-builds every seed on its own: each `pick=seed` row whose cluster has live domains and that claims something (biggest cluster first). to build only some, name them: `./submitdongo.py links-<newest>.txt gmi88.net 4dslotv.fit`.
+builds every seed on its own: each `pick=seed` row whose cluster has live domains and that claims something (biggest cluster first). to build only some, name them: `./hackathon/submitdongo.py links-<newest>.txt gmi88.net 4dslotv.fit`.
 writes per seed into `submissions/<seed>/`:
 - `claims.json` (upload this)
 - `<seed>.pdf` (upload this)

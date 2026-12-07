@@ -613,7 +613,7 @@ _XV = {}
 
 
 def claimable(r, g=None):
-    """item codes this row can honestly back with what we have (see submission.md). g = its cluster"""
+    """item codes this row can honestly back with what we have (see hackathon/submission.md). g = its cluster"""
     up = st_word(r["live status"]) == "up"
     items = []
     if up and r["title"] and r["evidence link"] and (ROOT / r["evidence link"]).is_file():

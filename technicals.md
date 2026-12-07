@@ -55,7 +55,7 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
 | `links.md` / `links.txt` | generated, dont edit. md = readable table, txt = one block per domain with every field (`key  value` lines, `-` = blank) |
 | `submission.txt` | hostnames only, one per line |
-| `submitdongo.py` | formats a `links-*.txt` into `claims.json` + dossier pdf, see [submitdongo](#submitdongo) |
+| `hackathon/submitdongo.py` | formats a `links-*.txt` into `claims.json` + dossier pdf, see [submitdongo](#submitdongo) |
 | `submissions/` | submitdongo output (gitignored) |
 | `config/submit.toml` | team + contact for submitdongo (gitignored) |
 
@@ -656,7 +656,7 @@ privacy: target ips go to team cymru, target domains go to the doh provider and 
 
 ## cluster details
 
-`cluster` groups live rows into operators, the way the hackathon scores them (see `submission.md`):
+`cluster` groups live rows into operators, the way the hackathon scores them (see `hackathon/submission.md`):
 
 - the unit is the **registered domain** (`registrable()`): `a.situs.com` and `b.situs.com` are one. hosting suffixes like `pages.dev`, `github.io`, `workers.dev` count as public suffixes, so each `x.pages.dev` is its own site
 - two domains link when they share a **strong signal**: a tracking id (`G-…`, `GTM-…`, `UA-` on the account part, `fb:`, `ym:`) or a favicon hash (httpx `-favicon`, mmh3). links chain (union-find): a shares a ga id with b, b shares a favicon with c → one cluster. template ids like `G-XXXXXXXXXX` are skipped
@@ -669,17 +669,18 @@ privacy: target ips go to team cymru, target domains go to the doh provider and 
   c1         72    65  tracker ×4                 ip 151.246.1.105 ×11 · ns pair ×11
 ```
 
-`cluster c1` shows the shared values and the member rows. export then adds `registrable`, `claims` (item codes a row can honestly back), the cluster info and `pick seed` (per cluster the judi row with the most claims) to `links-*.txt`, which is what `submitdongo.py` reads.
+`cluster c1` shows the shared values and the member rows. export then adds `registrable`, `claims` (item codes a row can honestly back), the cluster info and `pick seed` (per cluster the judi row with the most claims) to `links-*.txt`, which is what `hackathon/submitdongo.py` reads.
 
 rows verified before favicons existed have none: `recheck` fills them. dont run `cluster` while another process (a running enrich) is saving the tracker.
 
 ## submitdongo
 
-`submitdongo.py` only formats: no network, no decisions.
+`hackathon/submitdongo.py` only formats: no network, no decisions.
 
 ```
-./submitdongo.py links-<stamp>.txt                 list seeds and what they claim
-./submitdongo.py links-<stamp>.txt <seed> [seed…]  write submissions/<seed>/claims.json + .pdf
+./hackathon/submitdongo.py links-<stamp>.txt                 build every seed
+./hackathon/submitdongo.py links-<stamp>.txt --list          only list seeds and what they claim
+./hackathon/submitdongo.py links-<stamp>.txt <seed> [seed…]  write submissions/<seed>/claims.json + .pdf
 ```
 
 the pdf is the official example layout, 8 pages, in bahasa, built with pdflatex (texlive). pages are fixed so `evidence_page` is known (evid → 3, klaster → 4, ads → 6), and it refuses a pdf where a section moved. team + contact come from `config/submit.toml` (gitignored).

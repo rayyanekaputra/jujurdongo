@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """submitdongo: formats a jujurdongo verbose links-*.txt into the official hackathon 303 files.
 
-  ./submitdongo.py links-<stamp>.txt                 build every seed (pick=seed rows with live domains + claims)
-  ./submitdongo.py links-<stamp>.txt --list          only list the seeds and what they claim
-  ./submitdongo.py links-<stamp>.txt <seed> [seed…]  build just these seeds
+  ./hackathon/submitdongo.py links-<stamp>.txt                 build every seed (pick=seed rows with live domains + claims)
+  ./hackathon/submitdongo.py links-<stamp>.txt --list          only list the seeds and what they claim
+  ./hackathon/submitdongo.py links-<stamp>.txt <seed> [seed…]  build just these seeds
 
 just a formatter: no network, no httpx, no decisions. claims, clusters and the seed pick come
 from jujurdongo's export. layout follows officials/contoh-submission.pdf (8 pages, bahasa).
@@ -20,7 +20,8 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import jujurdongo as jd
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # repo root
+import jujurdongo as jd  # noqa: E402
 
 WIB = timezone(timedelta(hours=7))
 BULAN = "Januari Februari Maret April Mei Juni Juli Agustus September Oktober November Desember".split()
