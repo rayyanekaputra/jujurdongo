@@ -1,0 +1,6 @@
+these are pocs before the hackathon.
+
+ct_poc.py  tiny ct (static-ct) poller that flags judol-looking domains
+judol.py   first domain tracker (paste domains, auto status check)
+
+kept for reference. jujurdongo.py doesnt read or import them.
