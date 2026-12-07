@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["cryptography"]
+# ///
 """jujurdongo — "jujur dongo" (bahasa: "dont lie, idiot")
 
 finds judol (online gambling) domains: CT logs -> keyword scoring -> httpx verify -> links.md

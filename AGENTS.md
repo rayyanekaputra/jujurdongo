@@ -40,7 +40,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 ## Files
 | path | what |
 |---|---|
-| `jujurdongo.py` | **the tool**: a single file, all phases |
+| `jujurdongo.py` | **the tool**: a single file, all phases. Shebang `uv run --script` + PEP 723 header (`# /// script`, deps + requires-python), so the file alone runs with `./jujurdongo.py` (uv installs cryptography in its cache); `python3 jujurdongo.py` still works. `tests/test_packaging.py` keeps the header in sync with `pyproject.toml` |
 | `config/config.toml` | settings (committed). Load order: defaults < toml < CLI flags < `set` |
 | `config/keywords/*.txt` | plain words `<weight> <word>`: 3 strong, 1 weak, 0 noise. one file per batch, all merged |
 | `config/regex/*.txt` | raw regex `<kind> <pattern>`: strong, weak, noise, title (page title → `judi`). same folder idea |
