@@ -26,17 +26,31 @@ cuma satu file, jadi bisa juga download `jujurdongo.py` doang terus `./jujurdong
 
 ## cara pakai
 
+perintahnya sama aja: ketik di shell, atau taruh setelah `./jujurdongo.py`. belum ada file yang ditulis sampe kamu export.
+
+### mode interaktif
+
+```
+./jujurdongo.py          # banner, quick guide, prompt. ketik help
+jujurdongo> ct start     # pantau ct log di background
+jujurdongo> verify       # httpx ke hasil ct
+jujurdongo> ls up
+jujurdongo> export       # export mode
+jujurdongo> q
+```
+
+`export` doang buka export mode: tambahin filter satu kata satu kata (`up`, `judi`, `mc=200`, `or`…), `ls` buat ngintip, `go` buat nulis. `config` sama `recheck` juga punya mode sendiri. tab buat autocomplete, `help <cmd>` buat penjelasan.
+
+### mode inline
+
+satu perintah, terus balik ke shell kamu. enak buat script sama cron.
+
 ![usage](docs/usage.gif)
 
 ```
-./jujurdongo.py          # mode interaktif, ketik help
 ./jujurdongo.py run      # pantau ct log + verify tiap 60 detik
 ./jujurdongo.py add situs.com
-```
-
-belum ada file yang ditulis sampe kamu export. di mode interaktif ketik `export`: masuk export mode, tambahin filter satu kata satu kata (`up`, `judi`, `mc=200`, `or`…), `ls` buat ngintip, `go` buat nulis. kalo udah tau maunya apa, sekali jalan:
-
-```
+./jujurdongo.py ls up
 ./jujurdongo.py export only up
 ./jujurdongo.py export cat=judi AND mc=200
 ```

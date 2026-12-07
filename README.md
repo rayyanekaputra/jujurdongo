@@ -26,17 +26,31 @@ its one file, so you can also just download `jujurdongo.py` and run `./jujurdong
 
 ## use
 
+same commands either way: type them in the shell, or put them after `./jujurdongo.py`. nothing gets written until you export.
+
+### interactive mode
+
+```
+./jujurdongo.py          # banner, quick guide, prompt. type help
+jujurdongo> ct start     # watch ct logs in the background
+jujurdongo> verify       # httpx on what ct found
+jujurdongo> ls up
+jujurdongo> export       # export mode
+jujurdongo> q
+```
+
+plain `export` opens export mode: add filters one word at a time (`up`, `judi`, `mc=200`, `or`…), `ls` to peek, `go` to write. `config` and `recheck` have their own modes too. tab completes, `help <cmd>` explains.
+
+### inline mode
+
+one command, then back to your shell. handy for scripts and cron.
+
 ![usage](docs/usage.gif)
 
 ```
-./jujurdongo.py          # interactive mode, type help
 ./jujurdongo.py run      # watch ct logs + verify every 60s
 ./jujurdongo.py add situs.com
-```
-
-nothing gets written until you export. in interactive mode type `export`: you get export mode, add filters one word at a time (`up`, `judi`, `mc=200`, `or`…), `ls` to peek, `go` to write. one-liner if you know what you want:
-
-```
+./jujurdongo.py ls up
 ./jujurdongo.py export only up
 ./jujurdongo.py export cat=judi AND mc=200
 ```
