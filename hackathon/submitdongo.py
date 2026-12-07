@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """submitdongo: formats a jujurdongo verbose links-*.txt into the official hackathon 303 files.
 
-  ./hackathon/submitdongo.py links-<stamp>.txt                 build every seed (pick=seed rows with live domains + claims)
-  ./hackathon/submitdongo.py links-<stamp>.txt --list          only list the seeds and what they claim
-  ./hackathon/submitdongo.py links-<stamp>.txt <seed> [seed…]  build just these seeds
+  ./hackathon/submitdongo.py exports/links-<stamp>.txt                 build every seed (pick=seed rows with live domains + claims)
+  ./hackathon/submitdongo.py exports/links-<stamp>.txt --list          only list the seeds and what they claim
+  ./hackathon/submitdongo.py exports/links-<stamp>.txt <seed> [seed…]  build just these seeds
 
 just a formatter: no network, no httpx, no decisions. claims, clusters and the seed pick come
 from jujurdongo's export. layout follows officials/contoh-submission.pdf (8 pages, bahasa).

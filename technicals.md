@@ -9,7 +9,7 @@ the nerdy bits. for the short version see [README.md](README.md). bahasa version
 3. **verify:** pending candidates go through projectdiscovery httpx. you get the status code, the redirect target, ip, cname, page title and tracking ids (ga/gtm/fb pixel).
 4. **enrich:** rows that answered get asn (team cymru), nameservers (dns-over-https) and registrar + creation date (rdap). all free, no keys. see [enrich details](#enrich-details).
 5. **cluster:** `cluster` (by hand, after enrich) groups live rows into operators by shared tracking id / favicon, shared ip/ns only as support. see [cluster details](#cluster-details).
-6. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export`. plain `export` in the shell opens export mode (one filter word per line, live row count, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` writes right away (`only up`, `cat=judi AND mc=200`, AND before OR). files are stamped `links-YYYY-MM-DD_HH-MM.md` etc. (wib); `submission-….txt` is what goes to imphnen.
+6. **tracker:** results go into `data/tracker.csv`, which is the source of truth. `links.md`, `links.txt` and `submission.txt` are only written when you run `export`. plain `export` in the shell opens export mode (one filter word per line, live row count, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` writes right away (`only up`, `cat=judi AND mc=200`, AND before OR). files go in `exports/`, stamped `links-YYYY-MM-DD_HH-MM.md` etc. (wib); `submission-….txt` is what goes to imphnen.
 
 its all one file, `jujurdongo.py`. runtime deps are just the stdlib, `cryptography` and the httpx binary.
 
@@ -53,7 +53,7 @@ in the shell you can also paste domains straight in, use `ct start` / `ct stop` 
 | `data/state.json` | which ct log and where it stopped, so restarts resume |
 | `data/rdap.json` | iana rdap bootstrap cache (tld → rdap server), refreshed weekly |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
-| `links.md` / `links.txt` | generated, dont edit. md = readable table, txt = one block per domain with every field (`key  value` lines, `-` = blank) |
+| `exports/links-*.md` / `.txt` | generated, dont edit. md = readable table, txt = one block per domain with every field (`key  value` lines, `-` = blank) |
 | `submission.txt` | hostnames only, one per line |
 | `hackathon/submitdongo.py` | formats a `links-*.txt` into `claims.json` + dossier pdf, see [submitdongo](#submitdongo) |
 | `submissions/` | submitdongo output (gitignored) |
@@ -678,9 +678,9 @@ rows verified before favicons existed have none: `recheck` fills them. dont run 
 `hackathon/submitdongo.py` only formats: no network, no decisions.
 
 ```
-./hackathon/submitdongo.py links-<stamp>.txt                 build every seed
-./hackathon/submitdongo.py links-<stamp>.txt --list          only list seeds and what they claim
-./hackathon/submitdongo.py links-<stamp>.txt <seed> [seed…]  write submissions/<seed>/claims.json + .pdf
+./hackathon/submitdongo.py exports/links-<stamp>.txt                 build every seed
+./hackathon/submitdongo.py exports/links-<stamp>.txt --list          only list seeds and what they claim
+./hackathon/submitdongo.py exports/links-<stamp>.txt <seed> [seed…]  write submissions/<seed>/claims.json + .pdf
 ```
 
 the pdf is the official example layout, 8 pages, in bahasa, built with pdflatex (texlive). pages are fixed so `evidence_page` is known (evid → 3, klaster → 4, ads → 6), and it refuses a pdf where a section moved. team + contact come from `config/submit.toml` (gitignored).

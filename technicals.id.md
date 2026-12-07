@@ -9,7 +9,7 @@ bagian nerd-nya. versi singkatnya ada di [README.id.md](README.id.md). versi eng
 3. **verify:** kandidat pending dicek pakai httpx dari projectdiscovery. dapetnya status code, redirect ke mana, ip, cname, judul halaman, sama tracking id (ga/gtm/fb pixel).
 4. **enrich:** baris yang jawab diisi asn (team cymru), nameserver (dns-over-https) dan registrar + tanggal dibuat (rdap). gratis semua, nggak pakai key. lihat [detail enrich](#detail-enrich).
 5. **cluster:** `cluster` (manual, habis enrich) ngelompokin baris yang hidup jadi operator dari tracking id / favicon yang sama, ip/ns cuma pendukung. lihat [detail cluster](#detail-cluster).
-6. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export`. `export` doang di shell buka export mode (satu kata filter per baris, jumlah baris live, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` langsung nulis (`only up`, `cat=judi AND mc=200`, AND duluan sebelum OR). nama file dikasih stempel `links-YYYY-MM-DD_HH-MM.md` dst. (wib); `submission-….txt` itu yang disubmit ke imphnen.
+6. **tracker:** hasilnya masuk `data/tracker.csv`, ini sumber kebenarannya. `links.md`, `links.txt` dan `submission.txt` cuma ditulis pas kamu jalanin `export`. `export` doang di shell buka export mode (satu kata filter per baris, jumlah baris live, `ls` / `undo` / `reset` / `or` / `go` / `q`); `export <filter>` langsung nulis (`only up`, `cat=judi AND mc=200`, AND duluan sebelum OR). filenya masuk `exports/`, dikasih stempel `links-YYYY-MM-DD_HH-MM.md` dst. (wib); `submission-….txt` itu yang disubmit ke imphnen.
 
 semuanya satu file, `jujurdongo.py`. dependency runtime cuma stdlib, `cryptography`, sama binary httpx.
 
@@ -53,7 +53,7 @@ di shell kamu juga bisa langsung paste domain, pakai `ct start` / `ct stop` / `c
 | `data/state.json` | log ct mana dan berhenti di mana, biar bisa lanjut pas restart |
 | `data/rdap.json` | cache bootstrap rdap iana (tld → server rdap), refresh seminggu sekali |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw http response) |
-| `links.md` / `links.txt` | digenerate, jangan diedit. md = tabel enak dibaca, txt = satu blok per domain isi semua field (baris `key  value`, `-` = kosong) |
+| `exports/links-*.md` / `.txt` | digenerate, jangan diedit. md = tabel enak dibaca, txt = satu blok per domain isi semua field (baris `key  value`, `-` = kosong) |
 | `submission.txt` | hostname doang, satu per baris |
 | `hackathon/submitdongo.py` | ngeformat `links-*.txt` jadi `claims.json` + pdf dossier, lihat [submitdongo](#submitdongo) |
 | `submissions/` | hasil submitdongo (di-gitignore) |
@@ -622,9 +622,9 @@ baris yang di-verify sebelum ada favicon belum punya: `recheck` buat ngisi. jang
 `hackathon/submitdongo.py` cuma ngeformat: nggak ada network, nggak ada keputusan.
 
 ```
-./hackathon/submitdongo.py links-<stamp>.txt                 bikin semua seed
-./hackathon/submitdongo.py links-<stamp>.txt --list          cuma nampilin seed dan klaimnya
-./hackathon/submitdongo.py links-<stamp>.txt <seed> [seed…]  nulis submissions/<seed>/claims.json + .pdf
+./hackathon/submitdongo.py exports/links-<stamp>.txt                 bikin semua seed
+./hackathon/submitdongo.py exports/links-<stamp>.txt --list          cuma nampilin seed dan klaimnya
+./hackathon/submitdongo.py exports/links-<stamp>.txt <seed> [seed…]  nulis submissions/<seed>/claims.json + .pdf
 ```
 
 pdf-nya ngikutin layout contoh resmi, 8 halaman, bahasa indonesia, dibikin pakai pdflatex (texlive). halamannya tetap jadi `evidence_page` udah pasti (evid → 3, klaster → 4, ads → 6), dan dia nolak pdf kalo ada section yang geser. tim + kontak dari `config/submit.toml` (di-gitignore).

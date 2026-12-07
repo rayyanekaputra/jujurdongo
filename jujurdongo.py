@@ -23,9 +23,10 @@ CANDS = DATA / "candidates.csv"
 STATE = DATA / "state.json"
 RDAP_BOOT = DATA / "rdap.json"            # IANA rdap bootstrap cache (tld -> server), refreshed weekly
 SHOTS = DATA / "screenshots"
-LINKS_MD = ROOT / "links.md"
-LINKS_TXT = ROOT / "links.txt"
-SUBMISSION = ROOT / "submission.txt"
+EXPORTS = ROOT / "exports"
+LINKS_MD = EXPORTS / "links.md"
+LINKS_TXT = EXPORTS / "links.txt"
+SUBMISSION = EXPORTS / "submission.txt"
 WIB = timezone(timedelta(hours=7))
 
 COLS = ["domain", "category", "discovery method", "seed", "ip", "asn", "nameserver",
@@ -718,8 +719,9 @@ def export_paths(stamp=None):
 
 def exported_files():
     """every stamped (and old unstamped) export file"""
-    return [f for base in (LINKS_MD, LINKS_TXT, SUBMISSION)
-            for f in base.parent.glob(f"{base.stem}*{base.suffix}") if f.is_file()]
+    dirs = (EXPORTS, ROOT)  # ROOT: exports from before exports/ existed
+    return [f for d in dirs for base in (LINKS_MD, LINKS_TXT, SUBMISSION)
+            for f in d.glob(f"{base.stem}*{base.suffix}") if f.is_file()]
 
 
 WITA = timezone(timedelta(hours=8))
@@ -1066,12 +1068,13 @@ def post_warnings(rows, paths, subs):
 
 def print_export_result(rows, total, label, paths, subs):
     out(f"  {c('✓', 'green')} exported {len(rows)} of {total} rows" + (f" ({label})" if label else ""))
-    w = max(len(p.name) for p in paths)
+    rel = [str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else p.name for p in paths]
+    w = max(map(len, rel))
     whats = ["markdown table", "domain blocks",
              f"{c('← submit this to IMPHNEN', 'yellow')} · hostnames only, one per line "
              f"({len(subs)}, mode {S['submission']})"]
-    for p, what in zip(paths, whats):
-        out(f"    {p.name.ljust(w)}  {what}")
+    for p, what in zip(rel, whats):
+        out(f"    {p.ljust(w)}  {what}")
     for x in post_warnings(rows, paths, subs):
         err(x)
 

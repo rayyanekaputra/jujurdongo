@@ -8,7 +8,7 @@ from conftest import row
 
 
 def out_file(iso, stem, ext):
-    fs = sorted(iso.glob(f"{stem}-*{ext}"))
+    fs = sorted((iso / "exports").glob(f"{stem}-*{ext}"))
     assert len(fs) == 1, fs
     return fs[0]
 
@@ -34,7 +34,7 @@ def test_load_tolerates_missing_columns(iso):
 
 def test_save_does_not_export(iso):
     j.save(rows(row("a.com", live_status="up 200")))
-    assert not list(iso.glob("links*")) and not list(iso.glob("submission*"))
+    assert not list((iso / "exports").glob("links*")) and not list((iso / "exports").glob("submission*"))
 
 
 def test_export_writes_all_three(iso, capsys):
@@ -206,7 +206,7 @@ def test_export_bad_query_writes_nothing(iso, capsys):
     j.cmd_export(["mcc=200"])
     o = capsys.readouterr().out
     assert "unknown key" in o and "format:" in o and "tip:" in o
-    assert not list(iso.glob("links*"))
+    assert not list((iso / "exports").glob("links*"))
 
 
 def test_export_no_match_keeps_files(iso, capsys):
@@ -225,7 +225,7 @@ def test_md_is_export_alias():
 def test_stamped_names(iso):
     j.save(rows(row("a.com", live_status="up 200")))
     j.cmd_export([])
-    names = sorted(f.name for f in iso.iterdir() if f.is_file() and f.name != "tracker.csv")
+    names = sorted(f.name for f in (iso / "exports").iterdir() if f.is_file())
     assert len(names) == 3
     assert re.match(r"^submission-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.txt$", names[2])
     assert re.match(r"^links-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.md$", names[0])
@@ -236,15 +236,15 @@ def test_same_stamp_overwrites(iso):
     j.export(rs, stamp="2026-11-30_14-05")
     j.export(rs, stamp="2026-11-30_14-05")
     j.export(rs, stamp="2026-11-30_14-06")
-    assert len(list(iso.glob("submission-*.txt"))) == 2
-    assert (iso / "submission-2026-11-30_14-05.txt").read_text() == "a.com\n"
+    assert len(list((iso / "exports").glob("submission-*.txt"))) == 2
+    assert (iso / "exports" / "submission-2026-11-30_14-05.txt").read_text() == "a.com\n"
 
 
 def test_clear_tracker_removes_exports(iso):
     j.save(rows(row("a.com", live_status="up 200")))
     j.export(rows(row("a.com", live_status="up 200")), stamp="2026-11-30_14-05")
     j.cmd_clear(["tracker", "-y"])
-    assert not list(iso.glob("links*")) and not list(iso.glob("submission*")) and not j.TRACKER.exists()
+    assert not list((iso / "exports").glob("links*")) and not list((iso / "exports").glob("submission*")) and not j.TRACKER.exists()
 
 
 def test_warn_tracker_empty_with_candidates(iso, capsys):
@@ -515,3 +515,11 @@ def test_links_txt_verbose_blocks(iso):
     assert a["shot"] == "data/screenshots/a.com.png" and a["submitted"] == "yes"
     assert got["b.com"]["asn"] == "" and "  asn              -" in text
     assert a["registrable"] == "a.com" and a["claims"] == "ADS_AUDIT" and a["pick"] == ""
+
+
+def test_clear_tracker_also_removes_old_root_exports(iso):
+    old = iso / "links-2026-11-30_14-05.txt"
+    old.write_text("x")
+    j.save(rows(row("a.com", live_status="up 200")))
+    j.cmd_clear(["tracker", "-y"])
+    assert not old.exists()

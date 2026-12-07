@@ -138,7 +138,7 @@ def _mode_rows():
 
 
 def _exports(iso):
-    return sorted(iso.glob("submission-*.txt"))
+    return sorted((iso / "exports").glob("submission-*.txt"))
 
 
 def test_mode_enter_shows_block_and_count(sh, capsys):

@@ -12,3 +12,4 @@ config/*.bak
 submissions/
 config/submit.toml
 resume.cfg
+exports/

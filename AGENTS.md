@@ -51,14 +51,14 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `data/rdap.json` | IANA RDAP bootstrap cache (tld → server), refreshed after 7 days |
 | `data/screenshots/` | `<domain>.png` + `<domain>.txt` (raw HTTP response), flat |
 | `data/.history` | interactive readline history |
-| `links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Header (`export_header()`): banner art, right column = description, then date · time WITA · day, filter, "curated by rayyanekaputra". Never edit by hand |
-| `links-<stamp>.txt` | **verbose**, the default and what submitdongo reads: same header, then one block per domain (domain line, then `  key  value` for every `LINK_KEYS` field, `-` = blank, whitespace collapsed), blank line between. `parse_links()` reads it back |
+| `exports/links-<stamp>.md` | generated readable table (stamp = WIB `YYYY-MM-DD_HH-MM`). Header (`export_header()`): banner art, right column = description, then date · time WITA · day, filter, "curated by rayyanekaputra". Never edit by hand |
+| `exports/links-<stamp>.txt` | **verbose**, the default and what submitdongo reads: same header, then one block per domain (domain line, then `  key  value` for every `LINK_KEYS` field, `-` = blank, whitespace collapsed), blank line between. `parse_links()` reads it back |
 | `hackathon/submission.md` | **THE correct submission method** (summary of the official docs + what we can and cant claim). keep it updated if organizers change the rules |
 | `hackathon/officials/` | official organizer docs (handbook, playbook, example claims.json + dossier pdf). source for `hackathon/submission.md`, handbook wins on conflicts |
 | `hackathon/submitdongo.py` | **formatter only** (built 2026-12-06): `hackathon/submitdongo.py <links.txt>` builds every `pick=seed` row with live cluster domains + claims (`auto_seeds()`), `--list` only lists, `hackathon/submitdongo.py <links.txt> <seed…>` builds just those; each writes `submissions/<seed>/claims.json` + `.tex` + `.pdf` (pdflatex). Fixed 8-page bahasa layout like the example, so `evidence_page` comes from `ITEMS` (EVID→3, KLASTER→4, ADS→6); `check_pages()` refuses a pdf whose sections moved. `found_at` = screenshot mtime. cluster table + `cluster_claim` capped at `MAX_CLUSTER`. Team/contact from gitignored `config/submit.toml` (defaults `rayyan.` / `[PUT CONTACT EMAIL HERE]`) |
 | `submissions/` | submitdongo output, gitignored |
 | `hackathon/submitdongo.md` | user guide for submitdongo (steps, page layout, claims, troubleshooting). update it when submitdongo changes |
-| `submission-<stamp>.txt` | candidate list, **not** the official submission (see `hackathon/submission.md`): hostnames only (domains + subdomains, no paths/queries), one per line |
+| `exports/submission-<stamp>.txt` | candidate list, **not** the official submission (see `hackathon/submission.md`): hostnames only (domains + subdomains, no paths/queries), one per line |
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
 | `pyproject.toml` / `uv.lock` | uv project, no build (`package = false`): deps `cryptography`, dev group `pytest`, pytest settings (`testpaths = tests`, `pythonpath = . hackathon`). `requires-python >= 3.11` (tomllib) |
 | `README.md` / `README.id.md` | very brief user docs, english (main) / bahasa. all lowercase, casual, no emojis |
@@ -66,7 +66,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `technicals.md` / `technicals.id.md` | technical details, english / bahasa (casual, same style as the readmes). update both when the design changes. `## ct details` has the full ct breakdown (sycamore/shards, checkpoint, tile paths, binary parsing, curl examples); update it if the CT code changes |
 | `poc/` (`ct_poc.py`, `judol.py`) | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
 
-All of `data/`, plus `links*.md`, `links*.txt` and `submission*.txt`, is **gitignored**: it's local data and generated output, never committed.
+All of `data/` and `exports/` (`EXPORTS`; `exported_files()` also globs old root exports for `clear tracker`), plus `links*.md`, `links*.txt` and `submission*.txt`, is **gitignored**: it's local data and generated output, never committed.
 
 Tracker columns (in order): `domain, category, discovery method, seed, ip, asn, nameserver, registrar,
 cert date, tracking ids, live status, evidence link, archive link, found at (WIB), submitted, cluster id, title, cname, score, match, favicon`.
