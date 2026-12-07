@@ -12,12 +12,17 @@ ct logs → keyword scoring → httpx → enrich → cluster → tracker → lin
 
 ## setup
 
-needs python 3.11+ and [projectdiscovery httpx](https://github.com/projectdiscovery/httpx).
+needs [uv](https://docs.astral.sh/uv/) (python 3.11+) and [projectdiscovery httpx](https://github.com/projectdiscovery/httpx).
 
 ```
+git clone <this repo> && cd jujurdongo
 uv sync
 go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ```
+
+it has to be **projectdiscovery** httpx (the go one). `pip install httpx` gives you a python http client with the same name, jujurdongo checks and refuses it. no go? grab a release binary from their github. without httpx it falls back to a basic urllib check.
+
+its one file, so you can also just download `jujurdongo.py` and run `./jujurdongo.py`: uv installs `cryptography` by itself. no uv? `pip install cryptography` and `python3 jujurdongo.py`. it makes `data/` and `config/` next to itself.
 
 ## use
 
@@ -47,3 +52,13 @@ after each verify, live rows get asn, nameservers, registrar + creation date and
 ## rules
 
 dont sign up, deposit, log in, or download apks on target sites. dont open them in a browser either, everything goes through httpx.
+
+## safety
+
+the normal httpx pass never runs javascript. screenshots (`ss`, off by default) are different: they render the target page in headless chrome, so **the sites javascript runs on your machine** (inside the browser). judol sites are sketchy. keep `ss` for a filtered set, keep chrome updated, and if you care, run it in a vm or firejail or behind `--proxy`.
+
+enrich sends target ips to team cymru and target domains to your dns-over-https provider and rdap registries. never to the targets themselves.
+
+## hackathon
+
+built for hackathon 303 (imphnen, anti-judol, dec 2026), solo as team `rayyan.`, placed #136. everything only that hackathon needed lives in `hackathon/`: `submitdongo.py` turns an export into the official `claims.json` + dossier pdf, `submission.md` sums up the rules, `officials/` has the organizer docs. the tool itself doesnt need any of it. `poc/` has the scripts from before the hackathon.

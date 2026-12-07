@@ -10,12 +10,17 @@ ct log → skor keyword → httpx → enrich → cluster → tracker → links.m
 
 ## setup
 
-butuh python 3.11+ dan [httpx dari projectdiscovery](https://github.com/projectdiscovery/httpx).
+butuh [uv](https://docs.astral.sh/uv/) (python 3.11+) dan [httpx dari projectdiscovery](https://github.com/projectdiscovery/httpx).
 
 ```
+git clone <repo ini> && cd jujurdongo
 uv sync
 go install github.com/projectdiscovery/httpx/cmd/httpx@latest
 ```
+
+harus httpx dari **projectdiscovery** (yang go). `pip install httpx` itu http client python yang namanya sama, jujurdongo ngecek dan nolak. nggak punya go? ambil binary dari release github mereka. tanpa httpx dia pakai cek urllib seadanya.
+
+cuma satu file, jadi bisa juga download `jujurdongo.py` doang terus `./jujurdongo.py`: uv yang install `cryptography` sendiri. nggak ada uv? `pip install cryptography` terus `python3 jujurdongo.py`. dia bikin `data/` sama `config/` di sebelahnya.
 
 ## cara pakai
 
@@ -45,3 +50,13 @@ habis verify, baris yang hidup otomatis diisi asn, nameserver, registrar + tangg
 ## aturan
 
 jangan daftar, deposit, login, atau download apk di situs target. jangan buka situsnya manual juga, semua lewat httpx.
+
+## keamanan
+
+pass httpx biasa nggak pernah jalanin javascript. screenshot (`ss`, default mati) beda: halaman target dirender di chrome headless, jadi **javascript situsnya jalan di mesin kamu** (di dalam browser). situs judol itu nggak jelas. pakai `ss` buat set yang udah difilter aja, update chrome, dan kalo peduli jalanin di vm, firejail, atau lewat `--proxy`.
+
+enrich ngirim ip target ke team cymru, domain target ke provider dns-over-https dan registry rdap. nggak pernah ke situs targetnya.
+
+## hackathon
+
+dibikin buat hackathon 303 (imphnen, anti-judol, des 2026), solo sebagai tim `rayyan.`, dapet peringkat #136. semua yang cuma dibutuhin hackathon itu ada di `hackathon/`: `submitdongo.py` ngubah export jadi `claims.json` + pdf dossier resmi, `submission.md` ringkasan aturannya, `officials/` dokumen dari panitia. toolnya sendiri nggak butuh semua itu. `poc/` isinya script sebelum hackathon.
