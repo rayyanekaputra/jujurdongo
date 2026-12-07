@@ -62,7 +62,7 @@ Workflow: `CT logs (static-ct) → keyword scoring → httpx (projectdiscovery) 
 | `tests/` | pytest suite; `conftest.py` isolates every test in a tmp ROOT |
 | `pyproject.toml` / `uv.lock` | uv project, no build (`package = false`): deps `cryptography`, dev group `pytest`, pytest settings (`testpaths = tests`, `pythonpath = . hackathon`). `requires-python >= 3.11` (tomllib) |
 | `README.md` / `README.id.md` | very brief user docs, english (main) / bahasa. all lowercase, casual, no emojis |
-| `docs/demo.tape` → `docs/demo.gif` | readme header gif. rebuild with `vhs docs/demo.tape` from the repo root (runs on a temp copy, no network). keep it ≤30s |
+| `docs/*.tape` → `docs/*.gif` | readme gifs: `overview` (shell start, summary, cluster), `usage` (kw test, ls, show), `export` (export + cat the txt). each sources `docs/setup.tape` (throwaway temp copy + fake tracker from `docs/demo_data.py`, no network) and sets its own Height. rebuild with `vhs docs/<name>.tape` from the repo root. keep each ≤15s |
 | `technicals.md` / `technicals.id.md` | technical details, english / bahasa (casual, same style as the readmes). update both when the design changes. `## ct details` has the full ct breakdown (sycamore/shards, checkpoint, tile paths, binary parsing, curl examples); update it if the CT code changes |
 | `poc/` (`ct_poc.py`, `judol.py`) | old proofs of concept, kept for reference. jujurdongo does **not** read or import them |
 

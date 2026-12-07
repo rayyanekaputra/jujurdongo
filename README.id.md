@@ -1,5 +1,7 @@
 # jujurdongo
 
+![jujurdongo overview](docs/overview.gif)
+
 [english](README.md) · [detail teknis](technicals.id.md)
 
 tool kecil buat hackathon anti-judol imphnen. nyari domain judol dari certificate transparency log, ngecek masih hidup atau nggak pakai httpx, terus nyimpen semuanya di tracker yang siap buat disubmit.
@@ -24,6 +26,8 @@ cuma satu file, jadi bisa juga download `jujurdongo.py` doang terus `./jujurdong
 
 ## cara pakai
 
+![usage](docs/usage.gif)
+
 ```
 ./jujurdongo.py          # mode interaktif, ketik help
 ./jujurdongo.py run      # pantau ct log + verify tiap 60 detik
@@ -36,6 +40,8 @@ belum ada file yang ditulis sampe kamu export. di mode interaktif ketik `export`
 ./jujurdongo.py export only up
 ./jujurdongo.py export cat=judi AND mc=200
 ```
+
+![export](docs/export.gif)
 
 filenya masuk `exports/` dengan timestamp wib: `submission-2026-11-30_14-05.txt` itu yang disubmit ke imphnen (hostname doang). `links-….md` tabel yang enak dibaca, `links-….txt` satu blok per domain isi semua field (asn, registrar, tracking id, screenshot…). export cuma baca tracker, jadi export ulang nggak verify ulang: jalanin `enrich` dulu buat ngisi yang kosong, `recheck` cuma kalo tracking id atau screenshot belum ada (`recheck <q> -status +ss` = screenshot doang, atau `recheck` doang di shell buat recheck mode). verify dulu, kalo nggak hasilnya kosong (nanti dikasih tau). setting ada di folder `config/`. ketik `config` di shell buat masuk config mode (health, settings, rules, warnings). keywords sama regex itu folder: tiap batch baru taruh aja `.txt` baru di `config/keywords/` atau `config/regex/`.
 

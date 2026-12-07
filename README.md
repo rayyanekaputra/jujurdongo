@@ -1,6 +1,6 @@
 # jujurdongo
 
-![jujurdongo demo](docs/demo.gif)
+![jujurdongo overview](docs/overview.gif)
 
 [bahasa indonesia](README.id.md) · [technical details](technicals.md)
 
@@ -26,6 +26,8 @@ its one file, so you can also just download `jujurdongo.py` and run `./jujurdong
 
 ## use
 
+![usage](docs/usage.gif)
+
 ```
 ./jujurdongo.py          # interactive mode, type help
 ./jujurdongo.py run      # watch ct logs + verify every 60s
@@ -38,6 +40,8 @@ nothing gets written until you export. in interactive mode type `export`: you ge
 ./jujurdongo.py export only up
 ./jujurdongo.py export cat=judi AND mc=200
 ```
+
+![export](docs/export.gif)
 
 files go in `exports/` with a wib timestamp: `submission-2026-11-30_14-05.txt` is what you submit to imphnen (hostnames only). `links-….md` is a readable table, `links-….txt` has one block per domain with every field (asn, registrar, tracking ids, screenshot…). export only reads the tracker, so re-exporting never reverifies: run `enrich` first to fill blanks, `recheck` only for missing tracking ids or screenshots (`recheck <q> -status +ss` = screenshots only, or plain `recheck` in the shell for recheck mode). verify first, or they come out empty (it warns you). settings are in `config/`. type `config` in the shell for config mode (health, settings, rules, warnings). keywords and regex are folders: drop a new `.txt` in `config/keywords/` or `config/regex/` per batch.
 
